@@ -62,8 +62,16 @@ export function startingBalanceFor(s, a, current) {
   return round2(a.type === 'credit' ? current + f : current - f);
 }
 
+// Credit cards, highest amount used first.
+export function cardsByUsed(s, list = s.accounts) {
+  return list.filter((a) => a.type === 'credit' && !a.archived)
+    .map((a) => ({ a, used: balance(s, a) }))
+    .sort((x, y) => y.used - x.used || x.a.name.localeCompare(y.a.name))
+    .map((x) => x.a);
+}
+
 export function creditSummary(s) {
-  const cards = s.accounts.filter((a) => a.type === 'credit' && !a.archived);
+  const cards = cardsByUsed(s);
   let used = 0;
   let limit = 0;
   for (const c of cards) {

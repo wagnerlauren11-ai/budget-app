@@ -2,6 +2,7 @@ import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { mergeSetup } from '../setup.js';
 import { versionLabel } from '../version.js';
+import { SCHEMES, swatch } from '../schemes.js';
 import { askPermission, permission, checkReminders, notificationsSupported } from '../reminders.js';
 
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'MXN'];
@@ -54,6 +55,21 @@ export function renderSettings(main, store) {
       <p class="muted small">The week start is used for weekly goals and reports. On the reminder day, Home reminds you to move money out of your work account.</p>
     </section>
 
+
+    <section class="card">
+      <h2>Color scheme</h2>
+      <div class="scheme-grid" role="radiogroup" aria-label="Color scheme">
+        ${SCHEMES.map((x) => {
+          const sw = swatch(x);
+          const on = (s.colorScheme || 'teal') === x.id;
+          return `<button type="button" class="scheme${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-scheme="${x.id}">
+            <span class="scheme-dot" style="--sw-light:${sw.light};--sw-dark:${sw.dark};--sw-soft:${sw.soft}" aria-hidden="true"></span>
+            <span class="scheme-name">${x.name}</span>
+          </button>`;
+        }).join('')}
+      </div>
+      <p class="muted small">Changes buttons, highlights and background tint. Works with Light, Dark or Match device above. Chart and warning colors stay the same.</p>
+    </section>
 
     <section class="card">
       <h2>Bill reminders</h2>
@@ -132,8 +148,9 @@ export function renderSettings(main, store) {
   });
 
   main.onclick = (ev) => {
-    const btn = ev.target.closest('[data-action]');
+    const btn = ev.target.closest('[data-action], [data-scheme]');
     if (!btn || !main.contains(btn)) return;
+    if (btn.dataset.scheme) setSetting('colorScheme', btn.dataset.scheme);
     if (btn.dataset.action === 'add-source') sourceDialog(store);
     if (btn.dataset.action === 'edit-source') sourceDialog(store, store.state.incomeSources.find((x) => x.id === btn.dataset.id));
   };

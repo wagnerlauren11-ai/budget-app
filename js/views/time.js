@@ -494,7 +494,7 @@ function projectDialog(store, p) {
         <input name="name" required maxlength="60" autocomplete="off" value="${escapeHtml(p?.name || '')}">
       </label>
       <label class="field">Pay rate per hour
-        <input name="rate" type="number" inputmode="decimal" min="0" step="0.01" required value="${p ? p.rate : ''}" placeholder="0.00">
+        <input name="rate" type="number" inputmode="decimal" min="0" step="0.01" required value="${p && Number(p.rate) ? p.rate : ''}" placeholder="0.00">
       </label>
       <label class="check"><input type="checkbox" name="countsTowardGoal" ${p?.countsTowardGoal === false ? '' : 'checked'}> Counts toward my monthly goal</label>
       <p class="muted small">Untick for extra money, like babysitting.</p>
@@ -593,7 +593,7 @@ function entryDialog(store, e) {
         <label class="field">Hours worked<input type="number" name="hours" inputmode="decimal" min="0" max="24" step="0.01" value="${e?.hoursOnly ? +entryHours(e).toFixed(2) : ''}" placeholder="e.g. 7.5"></label>
       </div>
       <label class="field">Pay rate per hour
-        <input type="number" name="rate" inputmode="decimal" min="0" step="0.01" value="${e ? e.rate : rateOf(defaultProject)}">
+        <input type="number" name="rate" inputmode="decimal" min="0" step="0.01" value="${(e ? e.rate : rateOf(defaultProject)) || ''}" placeholder="0.00">
       </label>
       <label class="field">Note<input name="note" maxlength="200" placeholder="Optional" value="${escapeHtml(e?.note || '')}"></label>`,
     onOpen(form, close) {

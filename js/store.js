@@ -27,7 +27,7 @@ export const DEFAULT_CATEGORIES = [
   timeEntries:   { id, projectId, start, end, breakMs, rate, hoursOnly, note }   // ISO timestamps
   activeTimer:   { projectId, start, pausedMs, pausedAt } | null
   monthlyGoals:  { 'YYYY-MM': amount }   // carries forward to later months until changed
-  accounts:      { id, name, type: 'checking'|'savings'|'work'|'credit', last4, startingBalance,
+  accounts:      { id, name, type: 'checking'|'savings'|'work'|'credit', startingBalance,
                    creditLimit, apr, minPayment, dueDay, note, archived, createdAt }
   transactions:  { id, date: 'YYYY-MM-DD', type: 'expense'|'income'|'transfer', amount,
                    accountId, toAccountId, category, source, payee, note,
@@ -54,6 +54,7 @@ function defaultState() {
       lastBackupAt: null,
       debtBudget: null,      // monthly amount for the payoff plan (null = minimums)
       payoffStrategy: 'avalanche',
+      colorScheme: 'teal',   // see js/schemes.js
       remindDays: null,      // remind about bills due within this many days (null = off)
     },
     projects: [],

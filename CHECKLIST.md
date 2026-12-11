@@ -15,9 +15,10 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish version 3.2: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
+- [ ] Publish version 3.3: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
+- [ ] **Reminder:** look up the Indigo card's interest rate (APR) and add it (Debt › Indigo). Home shows a reminder until it's filled in
 - [ ] Grocery Money: set its day and amount when known, then tick Active (Bills › Manage)
 
 ---
@@ -25,6 +26,13 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] Two savings accounts: Emergency Fund (Reserve) and Long Term (Growth) (renamed automatically on your phone)
+- [x] Removed the last-4-digits field
+- [x] Credit cards sorted by amount used, highest first
+- [x] Screen no longer zooms; number boxes showing 0 clear when tapped
+- [x] 20 color schemes (Settings › Color scheme)
+- [x] Home reminds you about cards with no interest rate
+- [x] Version 3.3
 - [x] Import transactions from a bank CSV file (Money › Activity › Import bank file; skips duplicates and card payments)
 - [x] Bill reminders: notifications when the app opens plus an app-icon badge (Settings › Bill reminders)
 - [x] Custom date ranges in time reports (e.g. pay periods), with back/forward by the same length

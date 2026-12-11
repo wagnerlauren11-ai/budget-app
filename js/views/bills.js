@@ -161,7 +161,7 @@ export function recurringDialog(store, item, defaults = {}) {
       </div>
       <label class="field">Name<input name="name" required maxlength="50" value="${escapeHtml(v.name || '')}" placeholder="e.g. Rent"></label>
       <div class="form-grid tight two">
-        <label class="field">Amount<input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${v.amount ?? ''}" placeholder="0.00"></label>
+        <label class="field">Amount<input name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${Number(v.amount) ? v.amount : ''}" placeholder="0.00"></label>
         <label class="field">How often
           <select name="frequency">${Object.entries(FREQUENCIES).map(([id, l]) => `<option value="${id}" ${v.frequency === id ? 'selected' : ''}>${l}</option>`).join('')}</select>
         </label>

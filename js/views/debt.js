@@ -157,7 +157,7 @@ function payoffSection(s) {
       <h2>Payoff plan</h2>
       <div class="form-grid tight two">
         <label class="field">Monthly amount for debt
-          <input id="debt-budget" type="number" inputmode="decimal" min="0" step="1" value="${Math.round(budget * 100) / 100}">
+          <input id="debt-budget" type="number" inputmode="decimal" min="0" step="1" value="${budget ? Math.round(budget * 100) / 100 : ''}" placeholder="0">
         </label>
         <div class="field">Strategy
           <div class="segmented full" role="group" aria-label="Strategy">
@@ -218,7 +218,7 @@ function debtDialog(store, d) {
         <select name="kind">${Object.entries(DEBT_KINDS).map(([id, l]) => `<option value="${id}" ${id === kind ? 'selected' : ''}>${l}</option>`).join('')}</select>
       </label>
       <div class="form-grid tight two">
-        <label class="field">Balance owed now<input name="balance" type="number" inputmode="decimal" min="0" step="0.01" value="${d ? debtBalance(s, d) : ''}" placeholder="0.00"></label>
+        <label class="field">Balance owed now<input name="balance" type="number" inputmode="decimal" min="0" step="0.01" value="${d && debtBalance(s, d) ? debtBalance(s, d) : ''}" placeholder="0.00"></label>
         <label class="field">Interest rate (APR %)<input name="apr" type="number" inputmode="decimal" min="0" step="0.01" value="${d?.apr ?? ''}" placeholder="0"></label>
         <label class="field">Minimum payment<input name="minPayment" type="number" inputmode="decimal" min="0" step="0.01" value="${d?.minPayment ?? ''}" placeholder="0.00"></label>
         <label class="field">Due day of month<input name="dueDay" type="number" inputmode="numeric" min="1" max="31" value="${d?.dueDay ?? ''}" placeholder="1–31"></label>

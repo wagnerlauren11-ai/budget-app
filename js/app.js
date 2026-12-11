@@ -10,6 +10,8 @@ import { renderMore } from './views/more.js';
 import { openTransactionDialog } from './txdialog.js';
 import { runAutopay } from './autopay.js';
 import { checkReminders } from './reminders.js';
+import { runFixups } from './fixups.js';
+import { applyScheme } from './schemes.js';
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -88,6 +90,7 @@ function applyTheme() {
   const theme = store.state.settings.theme;
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
+  applyScheme(store.state.settings.colorScheme);
 }
 
 store.onSaveError(() => toast('Could not save — this browser may be out of storage space.'));
@@ -97,7 +100,29 @@ store.subscribe(() => {
 });
 window.addEventListener('hashchange', render);
 
+// Stop pinch-zoom on iPhone (Safari ignores the viewport setting for pinches).
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+// Number boxes that show 0 clear when tapped, so there's nothing to delete before typing.
+// If you leave without typing, the 0 comes back.
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el instanceof HTMLInputElement && el.type === 'number' && el.value !== '' && Number(el.value) === 0) {
+    el.dataset.wasZero = el.value;
+    el.value = '';
+  }
+});
+document.addEventListener('focusout', (e) => {
+  const el = e.target;
+  if (el instanceof HTMLInputElement && el.dataset.wasZero != null) {
+    if (el.value === '') el.value = el.dataset.wasZero;
+    delete el.dataset.wasZero;
+  }
+});
+
 applyTheme();
+runFixups(store);
 runAutopay(store);
 checkReminders(store.state);
 store.subscribe(() => checkReminders(store.state)); // keeps the icon badge current as bills are paid

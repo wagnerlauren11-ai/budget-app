@@ -14,7 +14,7 @@ export function mergeSetup(store, data) {
     }
     for (const a of data.accounts || []) {
       if (find(st.accounts, a.name)) continue;
-      st.accounts.push({ id: uid(), name: a.name, type: a.type || 'checking', last4: '', startingBalance: 0, creditLimit: null, apr: null, minPayment: null, dueDay: null, note: '', archived: false, createdAt: now });
+      st.accounts.push({ id: uid(), name: a.name, type: a.type || 'checking', startingBalance: 0, creditLimit: null, apr: null, minPayment: null, dueDay: null, note: '', archived: false, createdAt: now });
       added++;
     }
     const acctId = (name) => (name ? find(st.accounts, name)?.id || null : null);

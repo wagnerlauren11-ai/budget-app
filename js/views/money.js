@@ -6,7 +6,7 @@ import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
 import { inRange } from '../dates.js';
 import {
-  monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary,
+  monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary, cardsByUsed,
   ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, timeIncome, manualIncome, spendingByCategory,
   goalStatus, goalSaved, round2,
 } from '../finance.js';
@@ -173,11 +173,11 @@ function accounts(s) {
       </section>`;
   }
   const group = (type) => {
-    const list = active.filter((a) => a.type === type);
+    const list = type === 'credit' ? cardsByUsed(s, active) : active.filter((a) => a.type === type);
     if (!list.length) return '';
     return `
       <section class="card">
-        <div class="card-head"><h2>${ACCOUNT_TYPES[type]}${list.length > 1 ? 's' : ''}</h2></div>
+        <div class="card-head"><h2>${list.length > 1 ? ({ checking: 'Checking / debit', savings: 'Savings', work: 'Work accounts', credit: 'Credit cards' }[type] || ACCOUNT_TYPES[type]) : ACCOUNT_TYPES[type]}</h2></div>
         ${list.map((a) => accountRow(s, a)).join('')}
       </section>`;
   };
@@ -210,7 +210,7 @@ function accountRow(s, a) {
       <button type="button" class="entry-row stacked" data-action="edit-account" data-id="${a.id}">
         <span class="row-line">
           <span class="entry-main">
-            <span class="entry-title">${escapeHtml(a.name)}${a.last4 ? ` <span class="muted">••${escapeHtml(a.last4)}</span>` : ''}</span>
+            <span class="entry-title">${escapeHtml(a.name)}</span>
             <span class="entry-sub muted">${a.apr ? `${a.apr}% interest` : 'Interest rate not set'}${a.dueDay ? ` · due on the ${ordinal(a.dueDay)}` : ''}</span>
           </span>
           <span class="entry-nums"><span>${money(used)}</span><span class="muted small">used</span></span>
@@ -223,7 +223,7 @@ function accountRow(s, a) {
     <div class="account-row">
       <button type="button" class="entry-row" data-action="edit-account" data-id="${a.id}">
         <span class="entry-main">
-          <span class="entry-title">${escapeHtml(a.name)}${a.last4 ? ` <span class="muted">••${escapeHtml(a.last4)}</span>` : ''}</span>
+          <span class="entry-title">${escapeHtml(a.name)}</span>
           <span class="entry-sub muted">${a.type === 'work' ? 'Waiting to transfer' : ACCOUNT_TYPES[a.type]}</span>
         </span>
         <span class="entry-nums"><span>${bal < 0 ? '&minus;' : ''}${money(Math.abs(bal))}</span></span>
@@ -254,16 +254,11 @@ export function accountDialog(store, a, defaults = {}) {
       <label class="field">Name
         <input name="name" required maxlength="40" value="${escapeHtml(a?.name || '')}" placeholder="e.g. Checking">
       </label>
-      <div class="form-grid tight two">
-        <label class="field">Type
-          <select name="type">${Object.entries(ACCOUNT_TYPES).map(([id, l]) => `<option value="${id}" ${id === type ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        </label>
-        <label class="field">Last 4 digits
-          <input name="last4" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" value="${escapeHtml(a?.last4 || '')}" placeholder="Optional">
-        </label>
-      </div>
+      <label class="field">Type
+        <select name="type">${Object.entries(ACCOUNT_TYPES).map(([id, l]) => `<option value="${id}" ${id === type ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      </label>
       <label class="field"><span data-bal-label>${type === 'credit' ? 'Amount used right now' : 'Balance right now'}</span>
-        <input name="balance" type="number" inputmode="decimal" step="0.01" value="${a ? balance(s, a) : ''}" placeholder="0.00">
+        <input name="balance" type="number" inputmode="decimal" step="0.01" value="${a && balance(s, a) !== 0 ? balance(s, a) : ''}" placeholder="0.00">
       </label>
       <div data-credit ${type === 'credit' ? '' : 'hidden'}>
         <div class="form-grid tight two">
@@ -297,12 +292,10 @@ export function accountDialog(store, a, defaults = {}) {
       const el = form.elements;
       const name = el.name.value.trim();
       if (!name) return 'Enter a name.';
-      if (el.last4.value && !/^\d{4}$/.test(el.last4.value)) return 'Last 4 digits should be 4 numbers.';
       const num = (x) => (x.value === '' ? null : Number(x.value));
       const data = {
         name,
         type: el.type.value,
-        last4: el.last4.value,
         creditLimit: num(el.creditLimit),
         apr: num(el.apr),
         minPayment: num(el.minPayment),
@@ -524,7 +517,7 @@ function goalDialog(store, g) {
         <label class="field">Target amount<input name="target" type="number" inputmode="decimal" min="0" step="0.01" value="${g?.target ?? ''}" placeholder="0.00"></label>
         <label class="field">Target date<input name="targetDate" type="date" value="${escapeHtml(g?.targetDate || '')}"></label>
       </div>
-      <label class="field">Saved so far<input name="saved" type="number" inputmode="decimal" min="0" step="0.01" value="${g ? goalSaved(s, g) : ''}" placeholder="0.00"></label>
+      <label class="field">Saved so far<input name="saved" type="number" inputmode="decimal" min="0" step="0.01" value="${g && goalSaved(s, g) ? goalSaved(s, g) : ''}" placeholder="0.00"></label>
       ${savingsAccts.length ? `<label class="field">Kept in<select name="accountId">${options(savingsAccts, g?.accountId || savingsAccts[0].id)}</select></label>` : ''}`,
     onOpen(form, close) {
       form.querySelector('[data-delete]')?.addEventListener('click', () => {

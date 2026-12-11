@@ -5,7 +5,7 @@ import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import {
   monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
-  goalStatus, parseDate,
+  goalStatus, parseDate, balance,
 } from '../finance.js';
 import { inRange } from '../dates.js';
 import { payOccurrence } from './bills.js';
@@ -34,6 +34,9 @@ export function renderDashboard(main, store) {
   const dueSoonTotal = due.reduce((a, o) => a + (Number(o.item.amount) || 0), 0);
   const overdue = due.filter((o) => o.status === 'overdue');
   const budgetAlerts = budgetRows(s, mKey).filter((r) => !r.cat.auto && r.budget > 0 && r.spent / r.budget >= 0.9);
+  // Cards that have been set up but still have no interest rate (needed for the payoff plan).
+  const noRate = s.accounts.filter((a) => a.type === 'credit' && !a.archived && (a.apr === null || a.apr === undefined || a.apr === '')
+    && (Number(a.creditLimit) > 0 || balance(s, a) > 0));
   const work = workAccounts(s).filter((w) => w.balance > 0.005);
   const transferDay = s.settings.transferDay;
   const isTransferDay = transferDay != null && now.getDay() === Number(transferDay);
@@ -91,12 +94,13 @@ export function renderDashboard(main, store) {
         <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span>${plan.extra ? `<span>+ ${money(plan.extra)} extra</span>` : ''}</div>
       </a>` : ''}
 
-    ${overdue.length || budgetAlerts.length ? `
+    ${overdue.length || budgetAlerts.length || noRate.length ? `
       <section class="card alerts" role="note">
         <h2>Needs attention</h2>
         <ul class="alert-list">
           ${overdue.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> Overdue</span> ${escapeHtml(o.item.name)} · ${money(o.item.amount)} was due ${o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</li>`).join('')}
           ${budgetAlerts.map((r) => `<li><span class="chip ${r.spent > r.budget ? 'over' : 'warn'}">${r.spent > r.budget ? '<span aria-hidden="true">!</span> Over budget' : 'Almost used'}</span> ${escapeHtml(r.cat.name)} · ${money(r.spent)} of ${money(r.budget)}</li>`).join('')}
+          ${noRate.map((a) => `<li><span class="chip warn">Missing</span> <a href="#/debt">${escapeHtml(a.name)}: look up the interest rate (APR) and add it</a></li>`).join('')}
         </ul>
       </section>` : ''}
 

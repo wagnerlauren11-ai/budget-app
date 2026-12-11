@@ -10,7 +10,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
   const s = store.state;
   const v = { type: 'expense', date: today(), ...preset, ...(tx || {}) };
   const accounts = s.accounts.filter((a) => !a.archived || a.id === v.accountId || a.id === v.toAccountId);
-  const accountOpts = accounts.map((a) => ({ id: a.id, name: `${a.name}${a.last4 ? ` ••${a.last4}` : ''} · ${a.type === 'credit' ? `${money(balance(s, a))} used` : money(balance(s, a))}` }));
+  const accountOpts = accounts.map((a) => ({ id: a.id, name: `${a.name} · ${a.type === 'credit' ? `${money(balance(s, a))} used` : money(balance(s, a))}` }));
   const cats = s.categories.filter((c) => !c.archived || c.id === v.category);
   const debts = s.debts.filter((d) => !d.archived || d.id === v.debtId);
   const goals = s.savingsGoals;
