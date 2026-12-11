@@ -1,7 +1,8 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
-import { monthNav, progress, tabs, options } from '../ui.js';
+import { monthNav, progress, tabs, options, ring } from '../ui.js';
+import { planProgress, debtNames } from '../plans.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
 import { inRange } from '../dates.js';
@@ -353,6 +354,47 @@ function monthSummary(s, mKey) {
   return { income: round2(income), expenses: round2(expenses), debt: round2(debt), saved: round2(saved), net: round2(income - expenses - debt - saved) };
 }
 
+// One ring per running payoff plan: how much is left to pay this month to hit its monthly goal.
+function debtGoals(s, mKey) {
+  const plans = s.debtPlans || [];
+  if (!plans.length) {
+    return `
+    <section class="card">
+      <h2>Debt payoff goal</h2>
+      <p class="muted">Make a plan on the <a href="#/debt">Debt page</a> and tap <strong>Save plan</strong>. Its monthly goal shows here with how much is left to pay.</p>
+    </section>`;
+  }
+  const month = monthLabel(mKey, { month: 'long' });
+  return `
+    <section class="card">
+      <div class="card-head"><h2>Debt payoff goal${plans.length > 1 ? 's' : ''}</h2><a class="btn-link" href="#/debt">Manage plans</a></div>
+      <div class="plan-list">
+        ${plans.map((p) => {
+          const g = planProgress(s, p, mKey);
+          return `
+            <div class="plan-card${g.reached ? ' reached' : ''}">
+              ${ring(g.target ? g.paid / g.target : 0, {
+                big: g.reached ? 'Goal Reached!' : money(g.left),
+                small: g.reached ? `${money(g.paid)} paid` : `left of ${money(g.target)}`,
+                done: g.reached, label: `${p.name}: ${money(g.paid)} of ${money(g.target)} paid`,
+              })}
+              <div class="plan-info">
+                <h3>${escapeHtml(p.name)}</h3>
+                ${g.reached
+                  ? `<span class="plan-cheer">Goal Reached! &#127881;</span>
+                     <span class="small">You paid ${money(g.paid)} toward your debt in ${month}. That's real progress. Keep it up!</span>`
+                  : g.target
+                    ? `<span class="small">Pay <strong>${money(g.left)}</strong> more in ${month} to reach your ${money(g.target)} goal.</span>`
+                    : '<span class="small muted">Nothing left owed on this plan.</span>'}
+                <span class="muted small">${money(g.paid)} paid so far · ${escapeHtml(debtNames(s, p.debtIds).join(', '))}</span>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+      <p class="muted small">Card payments (transfers to a card) and payments marked for a debt count toward the goal.</p>
+    </section>`;
+}
+
 function budget(s) {
   const rows = budgetRows(s, ui.month);
   const regular = rows.filter((r) => !r.cat.auto);
@@ -394,6 +436,8 @@ function budget(s) {
         <tfoot><tr><th scope="row">Left over</th><td class="num">${sum.net < 0 ? '&minus;' : ''}${money(Math.abs(sum.net))}</td></tr></tfoot>
       </table>
     </section>
+
+    ${debtGoals(s, ui.month)}
 
     <section class="card">
       <div class="card-head">

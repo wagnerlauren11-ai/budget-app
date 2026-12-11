@@ -1,12 +1,13 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
-import { progress } from '../ui.js';
+import { progress, ring } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import {
   balance, creditSummary, debtBalance, debtStartFor, debtPaid, totalDebt, allDebts, payoffPlan, DEBT_KINDS,
 } from '../finance.js';
 import { accountDialog, ordinal } from './money.js';
+import { planCandidates, planDebts, monthlyForMonths, monthsUntil, planProgress, debtNames } from '../plans.js';
 
 export function renderDebt(main, store) {
   const s = store.state;
@@ -77,6 +78,7 @@ export function renderDebt(main, store) {
       <p class="muted small">Balances go down as you log payments. Interest isn't added automatically, so update balances from your statements now and then.</p>
     </section>
 
+    ${plansSection(s)}
     ${payoffSection(s)}
   `;
   bind(main, store);
@@ -117,18 +119,144 @@ const dateShort = (n) => {
   return new Date(d.getFullYear(), d.getMonth() + n, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 };
 
+// ---------- Saved plans ("Your payoff plans") ----------
+function planModeText(s, p, prog) {
+  if (p.mode === 'date') return `Debt-free by ${monthName(p.targetDate)} · ${money(prog.target)}/month needed`;
+  return `${money(prog.target)} a month · debt-free ${prog.stuck ? 'never at this amount' : prog.months ? dateIn(prog.months) : 'now'}`;
+}
+
+function plansSection(s) {
+  const plans = s.debtPlans || [];
+  if (!plans.length) return '';
+  return `
+    <section class="card">
+      <h2>Your payoff plans</h2>
+      <p class="muted small">Plans you're running. This month's payments count toward each plan's monthly goal.</p>
+      <div class="plan-list">
+        ${plans.map((p) => {
+          const prog = planProgress(s, p);
+          const names = debtNames(s, p.debtIds);
+          return `
+            <div class="plan-card${prog.reached ? ' reached' : ''}">
+              ${ring(prog.target ? prog.paid / prog.target : 0, {
+                big: prog.reached ? 'Goal Reached!' : money(prog.left),
+                small: prog.reached ? `${money(prog.paid)} paid` : 'left this month',
+                done: prog.reached, size: 120, label: `${p.name} monthly goal`,
+              })}
+              <div class="plan-info">
+                <h3>${escapeHtml(p.name)}${s.settings.calcPlanId === p.id ? ' <span class="chip neutral">Open below</span>' : ''}</h3>
+                <span class="small">${escapeHtml(planModeText(s, p, prog))}</span>
+                <span class="muted small">${escapeHtml(names.join(', ') || 'No debts')} · ${money(prog.owed)} owed · ${p.strategy === 'snowball' ? 'smallest balance first' : 'highest interest first'}</span>
+                <span class="muted small">${money(prog.paid)} of ${money(prog.target)} paid in ${new Date().toLocaleDateString(undefined, { month: 'long' })}</span>
+                <div class="plan-actions">
+                  <button class="btn secondary" type="button" data-action="open-plan" data-id="${p.id}">Open in calculator</button>
+                  <button class="btn secondary" type="button" data-action="rename-plan" data-id="${p.id}">Rename</button>
+                  <button class="btn secondary" type="button" data-action="delete-plan" data-id="${p.id}">Stop plan</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    </section>`;
+}
+
+const monthName = (ym) => {
+  if (!ym) return '';
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+};
+const ymIn = (n) => {
+  const d = new Date();
+  const x = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
+};
+
+// The calculator's current settings, in the same shape as a saved plan.
+function calcState(s) {
+  const st = s.settings;
+  const candidates = planCandidates(s).filter((d) => d.balance > 0.005);
+  const ids = st.calcDebtIds ? st.calcDebtIds.filter((id) => candidates.some((d) => d.id === id)) : candidates.map((d) => d.id);
+  return {
+    candidates,
+    debtIds: ids,
+    mode: st.calcMode === 'date' ? 'date' : 'monthly',
+    targetDate: st.calcTarget || ymIn(24),
+    strategy: st.payoffStrategy || 'avalanche',
+  };
+}
+
+// ---------- Payoff calculator ----------
 function payoffSection(s) {
-  const debts = allDebts(s);
-  if (!debts.length) {
+  const all = allDebts(s);
+  if (!all.length) {
     return `
       <section class="card">
         <h2>Payoff plan</h2>
         <p class="muted">Once your debts have balances, interest rates and minimum payments, this shows the fastest, cheapest way to pay them off.</p>
       </section>`;
   }
+  const c = calcState(s);
+  const debts = planDebts(s, c.debtIds);
+  const strategy = c.strategy;
   const minTotal = debts.reduce((a, d) => a + d.min, 0);
-  const budget = Math.max(Number(s.settings.debtBudget) || 0, 0) || minTotal;
-  const strategy = s.settings.payoffStrategy || 'avalanche';
+  const months = monthsUntil(c.targetDate);
+  const budget = c.mode === 'date'
+    ? monthlyForMonths(debts, months, strategy)
+    : Math.max(Number(s.settings.debtBudget) || 0, 0) || minTotal;
+  const openPlan = (s.debtPlans || []).find((p) => p.id === s.settings.calcPlanId);
+
+  const picker = `
+    <div class="field">Debts in this plan
+      <div class="debt-picks">
+        ${c.candidates.map((d) => `
+          <label class="debt-pick">
+            <input type="checkbox" data-pick="${d.id}" ${c.debtIds.includes(d.id) ? 'checked' : ''}>
+            <span class="grow">${escapeHtml(d.name)}<span class="muted small block">${d.kind === 'card' ? 'Credit card' : DEBT_KINDS[d.kind] || 'Debt'} · ${d.apr ? `${d.apr}%` : 'rate not set'}</span></span>
+            <strong>${money(d.balance)}</strong>
+          </label>`).join('')}
+      </div>
+      <span class="muted small">${c.debtIds.length === c.candidates.length ? 'All debts included.' : `${c.debtIds.length} of ${c.candidates.length} included.`} <button type="button" class="btn-link" data-action="pick-all">${c.debtIds.length === c.candidates.length ? 'Clear all' : 'Select all'}</button></span>
+    </div>`;
+
+  const controls = `
+    <div class="field">Plan by
+      <div class="segmented full" role="group" aria-label="Plan by">
+        <button type="button" class="seg${c.mode === 'monthly' ? ' active' : ''}" aria-pressed="${c.mode === 'monthly'}" data-action="calc-mode" data-mode="monthly">Monthly amount</button>
+        <button type="button" class="seg${c.mode === 'date' ? ' active' : ''}" aria-pressed="${c.mode === 'date'}" data-action="calc-mode" data-mode="date">Payoff date</button>
+      </div>
+    </div>
+    <div class="form-grid tight two">
+      ${c.mode === 'date' ? `
+      <label class="field">Debt-free by
+        <input id="calc-target" type="month" min="${ymIn(1)}" value="${c.targetDate}">
+      </label>` : `
+      <label class="field">Monthly amount for debt
+        <input id="debt-budget" type="number" inputmode="decimal" min="0" step="1" value="${budget ? Math.round(budget * 100) / 100 : ''}" placeholder="0">
+      </label>`}
+      <div class="field">Strategy
+        <div class="segmented full" role="group" aria-label="Strategy">
+          <button type="button" class="seg${strategy === 'avalanche' ? ' active' : ''}" aria-pressed="${strategy === 'avalanche'}" data-action="strategy" data-strategy="avalanche">Highest interest</button>
+          <button type="button" class="seg${strategy === 'snowball' ? ' active' : ''}" aria-pressed="${strategy === 'snowball'}" data-action="strategy" data-strategy="snowball">Smallest balance</button>
+        </div>
+      </div>
+    </div>`;
+
+  const saveButtons = `
+    <div class="calc-actions">
+      <button class="btn" type="button" data-action="save-plan" ${debts.length ? '' : 'disabled'}>Save plan</button>
+      ${openPlan ? `<button class="btn secondary" type="button" data-action="update-plan">Update "${escapeHtml(openPlan.name)}"</button>
+      <button class="btn-link" type="button" data-action="close-plan">Start fresh</button>` : ''}
+    </div>`;
+
+  if (!debts.length) {
+    return `
+      <section class="card">
+        <h2>Payoff plan calculator</h2>
+        ${picker}
+        <p class="muted">Tick at least one debt to see a plan.</p>
+      </section>`;
+  }
+
   const plan = payoffPlan(debts, budget, strategy);
   const other = payoffPlan(debts, budget, strategy === 'avalanche' ? 'snowball' : 'avalanche');
   const minsOnly = payoffPlan(debts, minTotal, strategy);
@@ -154,20 +282,15 @@ function payoffSection(s) {
 
   return `
     <section class="card">
-      <h2>Payoff plan</h2>
-      <div class="form-grid tight two">
-        <label class="field">Monthly amount for debt
-          <input id="debt-budget" type="number" inputmode="decimal" min="0" step="1" value="${budget ? Math.round(budget * 100) / 100 : ''}" placeholder="0">
-        </label>
-        <div class="field">Strategy
-          <div class="segmented full" role="group" aria-label="Strategy">
-            <button type="button" class="seg${strategy === 'avalanche' ? ' active' : ''}" aria-pressed="${strategy === 'avalanche'}" data-action="strategy" data-strategy="avalanche">Highest interest</button>
-            <button type="button" class="seg${strategy === 'snowball' ? ' active' : ''}" aria-pressed="${strategy === 'snowball'}" data-action="strategy" data-strategy="snowball">Smallest balance</button>
-          </div>
-        </div>
-      </div>
-      <p class="muted small">Minimum payments add up to ${money(minTotal)}. Anything above that goes to the ${strategy === 'avalanche' ? 'highest-interest' : 'smallest'} debt first.${strategy === 'avalanche' ? ' This saves the most money.' : ' This gets quick wins.'}</p>
-      ${budget < minTotal ? '<p class="text-over small"><span aria-hidden="true">!</span> This is less than your minimum payments.</p>' : ''}
+      <h2>Payoff plan calculator</h2>
+      ${openPlan ? `<p class="small">Editing <strong>${escapeHtml(openPlan.name)}</strong>. Changes here aren't saved to the plan until you tap Update.</p>` : ''}
+      ${picker}
+      ${controls}
+      ${c.mode === 'date'
+        ? `<p class="plan-need">To be debt-free by <strong>${monthName(c.targetDate)}</strong>, pay <strong>${money(budget)} a month</strong>.</p>
+           <p class="muted small">Minimum payments on these debts add up to ${money(minTotal)}.${budget <= minTotal + 0.5 ? ' Minimums alone already get you there by this date.' : ''}</p>`
+        : `<p class="muted small">Minimum payments add up to ${money(minTotal)}. Anything above that goes to the ${strategy === 'avalanche' ? 'highest-interest' : 'smallest'} debt first.${strategy === 'avalanche' ? ' This saves the most money.' : ' This gets quick wins.'}</p>
+           ${budget < minTotal ? '<p class="text-over small"><span aria-hidden="true">!</span> This is less than your minimum payments.</p>' : ''}`}
 
       ${plan.stuck ? `<p class="notice-inline"><span aria-hidden="true">&#9888;</span> At this amount, some debts never get paid off because interest grows faster than the payments. Try a higher monthly amount.</p>` : `
       <div class="stat-grid three plan-stats">
@@ -175,6 +298,8 @@ function payoffSection(s) {
         <div class="stat"><span class="stat-label">Total interest</span><span class="stat-value">${money(plan.totalInterest)}</span><span class="muted small">${savedVsOther > 0.5 ? `${money(savedVsOther)} less than the other strategy` : savedVsOther < -0.5 ? `${money(-savedVsOther)} more than "${strategy === 'avalanche' ? 'smallest balance' : 'highest interest'}"` : 'Same as the other strategy'}</span></div>
         <div class="stat"><span class="stat-label">vs. minimums only</span><span class="stat-value">${minsOnly.stuck ? 'Never' : money(Math.max(0, savedVsMins))}</span><span class="muted small">${minsOnly.stuck ? 'Minimums alone never finish' : budget > minTotal ? `interest saved · ${Math.max(0, minsOnly.months - plan.months)} months sooner` : 'Add extra to save interest'}</span></div>
       </div>`}
+
+      ${saveButtons}
 
       <h3 class="sub-head">Pay this month</h3>
       <div class="table-wrap">
@@ -197,6 +322,35 @@ function payoffSection(s) {
       <h3 class="sub-head">Total owed over time</h3>
       ${barChart({ buckets, format: (v) => money(v), tickFormat: (v) => money(v).replace(/\.00$/, ''), label: 'Total debt over time' })}`}
     </section>`;
+}
+
+// Name prompt for saving or renaming a plan.
+function planNameDialog(store, { title, value = '', submitLabel = 'Save', onSave }) {
+  openDialog({
+    title,
+    submitLabel,
+    body: `<label class="field">Plan name<input name="planName" maxlength="40" value="${escapeHtml(value)}" placeholder="e.g. Credit cards first"></label>`,
+    onOpen(form) { setTimeout(() => { form.elements.planName.focus(); form.elements.planName.select(); }, 50); },
+    onSubmit(form) {
+      const name = form.elements.planName.value.trim();
+      if (!name) return 'Give the plan a name.';
+      onSave(name);
+      return undefined;
+    },
+  });
+}
+
+function currentCalcAsPlan(s) {
+  const c = calcState(s);
+  const debts = planDebts(s, c.debtIds);
+  const minTotal = debts.reduce((a, d) => a + d.min, 0);
+  return {
+    debtIds: c.debtIds,
+    mode: c.mode,
+    monthly: c.mode === 'monthly' ? (Math.max(Number(s.settings.debtBudget) || 0, 0) || minTotal) : null,
+    targetDate: c.mode === 'date' ? c.targetDate : null,
+    strategy: c.strategy,
+  };
 }
 
 function debtDialog(store, d) {
@@ -303,6 +457,61 @@ function bind(main, store) {
         return openTransactionDialog(store, { title: 'Pay a credit card', preset: { type: 'transfer', accountId: from?.id, toAccountId: card?.id } });
       }
       case 'strategy': return store.update((st) => { st.settings.payoffStrategy = btn.dataset.strategy; });
+      case 'calc-mode': return store.update((st) => {
+        st.settings.calcMode = btn.dataset.mode;
+        if (btn.dataset.mode === 'date' && !st.settings.calcTarget) st.settings.calcTarget = ymIn(24);
+      });
+      case 'pick-all': {
+        const c = calcState(s);
+        const allOn = c.debtIds.length === c.candidates.length;
+        return store.update((st) => { st.settings.calcDebtIds = allOn ? [] : null; });
+      }
+      case 'save-plan': {
+        const n = (s.debtPlans || []).length + 1;
+        return planNameDialog(store, {
+          title: 'Save plan',
+          value: n === 1 ? 'My payoff plan' : `Payoff plan ${n}`,
+          onSave: (name) => {
+            const id = uid();
+            store.update((st) => {
+              st.debtPlans.push({ id, name, ...currentCalcAsPlan(st), createdAt: new Date().toISOString() });
+              st.settings.calcPlanId = id;
+            });
+            toast(`Saved "${name}". It's tracked on Money › Budget.`);
+          },
+        });
+      }
+      case 'update-plan': {
+        const p = s.debtPlans.find((x) => x.id === s.settings.calcPlanId);
+        if (!p) return undefined;
+        store.update((st) => { Object.assign(st.debtPlans.find((x) => x.id === p.id), currentCalcAsPlan(st)); });
+        return toast(`Updated "${p.name}"`);
+      }
+      case 'close-plan': return store.update((st) => { st.settings.calcPlanId = null; });
+      case 'open-plan': {
+        const p = s.debtPlans.find((x) => x.id === id);
+        store.update((st) => {
+          Object.assign(st.settings, {
+            calcPlanId: p.id, calcDebtIds: [...p.debtIds], calcMode: p.mode, payoffStrategy: p.strategy || 'avalanche',
+            calcTarget: p.targetDate || st.settings.calcTarget, debtBudget: p.mode === 'monthly' ? p.monthly : st.settings.debtBudget,
+          });
+        });
+        main.querySelector('.debt-picks')?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return undefined;
+      }
+      case 'rename-plan': {
+        const p = s.debtPlans.find((x) => x.id === id);
+        return planNameDialog(store, { title: 'Rename plan', value: p.name, onSave: (name) => store.patch('debtPlans', p.id, { name }) });
+      }
+      case 'delete-plan': {
+        const p = s.debtPlans.find((x) => x.id === id);
+        if (!confirm(`Stop the plan "${p.name}"? It will be removed from your plans and the Budget screen. Your debts and payments aren't changed.`)) return undefined;
+        store.update((st) => {
+          st.debtPlans = st.debtPlans.filter((x) => x.id !== p.id);
+          if (st.settings.calcPlanId === p.id) st.settings.calcPlanId = null;
+        });
+        return toast('Plan stopped');
+      }
       default: return undefined;
     }
   };
@@ -310,6 +519,18 @@ function bind(main, store) {
     if (ev.key === 'Enter' && ev.target.matches('tr[data-action]')) ev.target.click();
   };
   main.onchange = (ev) => {
+    if (ev.target.dataset.pick) {
+      const s = store.state;
+      const c = calcState(s);
+      const ids = new Set(c.debtIds);
+      if (ev.target.checked) ids.add(ev.target.dataset.pick); else ids.delete(ev.target.dataset.pick);
+      store.update((st) => { st.settings.calcDebtIds = ids.size === c.candidates.length ? null : [...ids]; });
+      return;
+    }
+    if (ev.target.id === 'calc-target' && ev.target.value) {
+      store.update((st) => { st.settings.calcTarget = ev.target.value; });
+      return;
+    }
     if (ev.target.id === 'debt-budget') {
       const v = Number(ev.target.value);
       store.update((st) => { st.settings.debtBudget = v > 0 ? v : null; });

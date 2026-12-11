@@ -42,6 +42,7 @@ export const DEFAULT_CATEGORIES = [
                    apr, minPayment, dueDay, agency, paymentPlan, note, archived, createdAt }
   savingsGoals:  { id, name, target, targetDate, accountId, startingSaved, createdAt }
   notes:         { id, regarding, text, createdAt, updatedAt }
+  debtPlans:     { id, name, debtIds: [], mode: 'monthly'|'date', monthly, targetDate: 'YYYY-MM', strategy, createdAt }
 */
 function defaultState() {
   return {
@@ -54,6 +55,10 @@ function defaultState() {
       lastBackupAt: null,
       debtBudget: null,      // monthly amount for the payoff plan (null = minimums)
       payoffStrategy: 'avalanche',
+      calcDebtIds: null,     // payoff calculator: debts included (null = all)
+      calcMode: 'monthly',   // 'monthly' (set an amount) | 'date' (set a debt-free date)
+      calcTarget: null,      // 'YYYY-MM' debt-free goal for date mode
+      calcPlanId: null,      // saved plan currently open in the calculator
       colorScheme: 'teal',   // see js/schemes.js
       remindDays: null,      // remind about bills due within this many days (null = off)
     },
@@ -70,11 +75,12 @@ function defaultState() {
     debts: [],
     savingsGoals: [],
     notes: [],
+    debtPlans: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
-  'recurring', 'debts', 'savingsGoals', 'notes'];
+  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.

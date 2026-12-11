@@ -45,3 +45,22 @@ export function statusChip(status) {
 }
 
 export const numberValue = (v) => (v === '' || v == null ? null : Number(v));
+
+// Circular progress. pct 0–1; center shows `big` over `small`. Turns green with a check when done.
+export function ring(pct, { big = '', small = '', done = false, size = 132, label = '' } = {}) {
+  const p = Math.max(0, Math.min(1, pct || 0));
+  const r = 54;
+  const c = 2 * Math.PI * r;
+  return `
+    <div class="ring${done ? ' done' : ''}" style="width:${size}px;height:${size}px" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p * 100)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-track" cx="60" cy="60" r="${r}"></circle>
+        <circle class="ring-fill" cx="60" cy="60" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p)).toFixed(2)}"></circle>
+      </svg>
+      <span class="ring-center">
+        ${done ? '<span class="ring-check" aria-hidden="true">&#10003;</span>' : ''}
+        <span class="ring-big">${big}</span>
+        <span class="ring-small">${small}</span>
+      </span>
+    </div>`;
+}
