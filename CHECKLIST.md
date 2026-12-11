@@ -32,6 +32,9 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 ## Completed
 
+### Updates
+- [x] Show the app version at the bottom of Home and Settings
+
 ### Planning
 - [x] Create project checklist
 - [x] Review the existing budget spreadsheet and decide which features to add (27 questions)

@@ -621,3 +621,4 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
   .cal-cell { min-height: 58px; padding: 3px 2px; }
   .cal-item { font-size: 0.625rem; padding: 1px 2px; }
 }
+.app-version { text-align: center; color: var(--muted); font-size: 0.75rem; margin: 24px 0 8px; }

@@ -1,6 +1,7 @@
 import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { mergeSetup } from '../setup.js';
+import { versionLabel } from '../version.js';
 
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'MXN'];
 const DAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 0, 4 + i).toLocaleDateString(undefined, { weekday: 'long' }));
@@ -83,6 +84,8 @@ export function renderSettings(main, store) {
         <button class="btn danger" id="btn-reset" type="button">Erase all data</button>
       </div>
     </section>
+
+    <p class="app-version">${versionLabel()}</p>
   `;
 
   const setSetting = (key, value) => store.update((st) => { st.settings[key] = value; });

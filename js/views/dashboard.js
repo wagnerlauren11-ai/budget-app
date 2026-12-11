@@ -9,6 +9,7 @@ import {
 } from '../finance.js';
 import { inRange } from '../dates.js';
 import { payOccurrence } from './bills.js';
+import { versionLabel } from '../version.js';
 
 const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
 
@@ -150,6 +151,8 @@ export function renderDashboard(main, store) {
         </ol>
         <p class="muted small">Have a setup file? Go to <a href="#/settings">Settings</a> › Import setup file.</p>
       </section>`}
+
+    <p class="app-version">${versionLabel()}</p>
   `;
 
   main.onclick = (ev) => {
