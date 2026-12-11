@@ -1,3 +1,5 @@
 .DS_Store
 *.json.bak
 budget-backup-*.json
+REVIEW.md
+my-data*.json
