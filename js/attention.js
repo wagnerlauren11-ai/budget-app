@@ -6,6 +6,7 @@ import { openDialog, highlightNext } from './dialog.js';
 import { uid, money, escapeHtml, toast } from './utils.js';
 import { addDays, startOfDay, dayKey } from './dates.js';
 import { schedule, parseDate } from './finance.js';
+import { openTransactionDialog } from './txdialog.js';
 
 // ---------- Which boxes matter for each kind of item ----------
 // [field name in the form, label, test for "empty"]
@@ -138,71 +139,95 @@ export function duePayments(s) {
 }
 export const markedNotPaid = (o) => (o.item.notPaid || []).includes(dayKey(o.date));
 
-export function askPaid(store, item, dateKey, { onDone } = {}) {
-  const date = parseDate(dateKey);
-  const due = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  let answered = false;
-  openDialog({
-    title: 'Has this payment been completed?',
-    submitLabel: 'Yes',
-    cancelLabel: null,
-    extraButtons: `
-      <button type="button" class="btn secondary" data-no>No</button>
-      <button type="button" class="btn secondary" data-update>Update details</button>`,
-    body: `
-      <div class="paid-q">
-        <span class="paid-name">${escapeHtml(item.name)}</span>
-        <span class="paid-amt">${money(item.amount)}</span>
-        <span class="muted small">Due ${due}${item.accountId ? ` · from ${escapeHtml(store.state.accounts.find((a) => a.id === item.accountId)?.name || '')}` : ''}</span>
-      </div>
-      <p class="muted small"><strong>Yes</strong> records the payment. <strong>No</strong> keeps it under Needs attention on Home. <strong>Update details</strong> opens the bill so you can change the amount, date or account.</p>`,
-    onOpen(form, close) {
-      form.querySelector('[data-no]').addEventListener('click', () => {
-        answered = true;
-        store.update((st) => {
-          const r = st.recurring.find((x) => x.id === item.id);
-          if (r) r.notPaid = [...new Set([...(r.notPaid || []), dateKey])];
-        });
-        toast(`${item.name} added to Needs attention`);
-        close();
-      });
-      form.querySelector('[data-update]').addEventListener('click', () => {
-        answered = true;
-        close();
-        location.hash = '#/bills';
-        setTimeout(() => fixers.recurring?.(store, store.state.recurring.find((x) => x.id === item.id)), 50);
-      });
-    },
-    onSubmit() {
-      answered = true;
-      if (!item.accountId || !(Number(item.amount) > 0)) {
-        // Need to know which account paid it: open the payment form instead.
-        setTimeout(() => fixers.pay?.(store, item, dateKey), 50);
-        return undefined;
-      }
-      store.update((st) => {
-        st.transactions.push({
-          id: uid(), type: 'expense', amount: Number(item.amount), date: dateKey, accountId: item.accountId,
-          category: item.kind === 'subscription' ? 'subscriptions' : 'bills', source: null, payee: item.name,
-          debtId: item.debtId || null, recurringId: item.id, dueDate: dateKey, note: '', toAccountId: null, goalId: null,
-          createdAt: new Date().toISOString(),
-        });
-        const r = st.recurring.find((x) => x.id === item.id);
-        if (r?.notPaid) r.notPaid = r.notPaid.filter((d) => d !== dateKey);
-      });
-      toast(`${item.name} payment of ${money(item.amount)} recorded`);
-      return undefined;
-    },
-    onClose() { onDone?.(answered); },
+// Answers to "Has this payment been completed?" (asked in its own section on Home).
+export function answerPaid(store, item, dateKey, answer) {
+  if (answer === 'update') {
+    location.hash = '#/bills';
+    setTimeout(() => fixers.recurring?.(store, store.state.recurring.find((x) => x.id === item.id)), 50);
+    return;
+  }
+  if (answer === 'no') {
+    store.update((st) => {
+      const r = st.recurring.find((x) => x.id === item.id);
+      if (r) r.notPaid = [...new Set([...(r.notPaid || []), dateKey])];
+    });
+    toast(`${item.name} moved to Needs attention`);
+    return;
+  }
+  // Yes: record it. Without an account or amount, open the payment form to fill those in.
+  if (!item.accountId || !(Number(item.amount) > 0)) {
+    fixers.pay?.(store, item, dateKey);
+    return;
+  }
+  store.update((st) => {
+    st.transactions.push({
+      id: uid(), type: 'expense', amount: Number(item.amount), date: dateKey, accountId: item.accountId,
+      category: item.kind === 'subscription' ? 'subscriptions' : 'bills', source: null, payee: item.name,
+      debtId: item.debtId || null, recurringId: item.id, dueDate: dateKey, note: '', toAccountId: null, goalId: null,
+      createdAt: new Date().toISOString(),
+    });
+    const r = st.recurring.find((x) => x.id === item.id);
+    if (r?.notPaid) r.notPaid = r.notPaid.filter((d) => d !== dateKey);
   });
+  toast(`${item.name} payment of ${money(item.amount)} recorded`);
 }
 
-// Ask about each due, unrecorded bill once per app session, one at a time.
-const askedThisSession = new Set();
-export function promptDuePayments(store) {
-  if (document.querySelector('dialog[open]')) return;
-  const next = duePayments(store.state).find((o) => !o.item.autopay && !markedNotPaid(o) && !askedThisSession.has(`${o.item.id}|${dayKey(o.date)}`));
-  if (!next) return;
-  askedThisSession.add(`${next.item.id}|${dayKey(next.date)}`);
-  askPaid(store, next.item, dayKey(next.date), { onDone: (answered) => { if (answered) setTimeout(() => promptDuePayments(store), 400); } });
+export function openPayForm(store, item, dateKey) { fixers.pay?.(store, item, dateKey); }
+
+// ---------- Possible duplicates: same date, name and amount ----------
+const dupKey = (t) => `${t.type}|${t.date}|${String(t.payee || '').trim().toLowerCase()}|${Number(t.amount).toFixed(2)}`;
+
+export function duplicateGroups(s) {
+  const map = new Map();
+  for (const t of s.transactions) {
+    if (t.type === 'transfer' || !t.payee) continue;
+    const k = dupKey(t);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(t);
+  }
+  return [...map.values()].filter((g) => g.length > 1 && g.some((t) => !t.dupOk))
+    .sort((a, b) => b[0].date.localeCompare(a[0].date));
+}
+
+export const duplicateIds = (s) => new Set(duplicateGroups(s).flat().map((t) => t.id));
+
+export function reviewDuplicates(store, id) {
+  const s = store.state;
+  const group = duplicateGroups(s).find((g) => g.some((t) => t.id === id));
+  if (!group) return;
+  const t0 = group[0];
+  const acct = (t) => s.accounts.find((a) => a.id === t.accountId)?.name || 'No account';
+  const added = (t) => (t.createdAt ? new Date(t.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+  openDialog({
+    title: 'Possible duplicate',
+    submitLabel: 'Keep all',
+    cancelLabel: 'Decide later',
+    body: `
+      <p><strong>${escapeHtml(t0.payee)}</strong> · ${money(t0.amount)} on ${parseDate(t0.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} was entered ${group.length} times.</p>
+      <div class="dup-list">
+        ${group.map((t, i) => `
+          <div class="dup-row">
+            <span class="entry-main"><span class="entry-title">Entry ${i + 1}</span><span class="entry-sub muted">${escapeHtml(acct(t))}${t.imported ? ' · from bank file' : ''}${t.auto ? ' · automatic' : ''}${added(t) ? ` · added ${added(t)}` : ''}</span></span>
+            <button type="button" class="btn secondary small-btn" data-edit="${t.id}">Edit</button>
+            <button type="button" class="btn danger small-btn" data-del="${t.id}">Delete</button>
+          </div>`).join('')}
+      </div>
+      <p class="muted small">Delete the extra entry, or tap Keep all if they're separate purchases (like two coffees on the same day).</p>`,
+    onOpen(form, close) {
+      form.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+        close();
+        setTimeout(() => openTransactionDialog(store, { tx: store.state.transactions.find((t) => t.id === b.dataset.edit) }), 50);
+      }));
+      form.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+        store.remove('transactions', b.dataset.del);
+        toast('Entry deleted');
+        close();
+      }));
+    },
+    onSubmit() {
+      store.update((st) => { for (const t of group) { const x = st.transactions.find((y) => y.id === t.id); if (x) x.dupOk = true; } });
+      toast('Kept all entries');
+      return undefined;
+    },
+  });
 }

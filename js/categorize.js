@@ -77,3 +77,9 @@ export function storeKey(payee) {
 }
 
 export const toReview = (s) => s.transactions.filter((t) => t.review);
+
+// Store name for display: "Amazon.com" -> "Amazon", "Walmart.com Purchase" -> "Walmart Purchase".
+export function storeName(name) {
+  const out = String(name || '').replace(/\.com\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return out || String(name || '').trim();
+}

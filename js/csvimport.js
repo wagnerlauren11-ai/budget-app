@@ -4,7 +4,7 @@ import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
-import { guessCategory, guessSource } from './categorize.js';
+import { guessCategory, guessSource, storeName } from './categorize.js';
 
 // ---------- CSV parsing ----------
 export function parseCSV(text) {
@@ -101,7 +101,7 @@ export function cleanPayee(v) {
   s = s.replace(/^([A-Za-z][\w.&' -]{2,})\*\S*$/, '$1'); // AMAZON.COM*AB12 -> AMAZON.COM
   s = s.trim();
   if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s\-/&])([a-z])/g, (_, a, c) => a + c.toUpperCase());
-  return s.slice(0, 80) || (v || '').trim().slice(0, 80);
+  return storeName(s.slice(0, 80) || (v || '').trim().slice(0, 80));
 }
 
 // ---------- Turning rows into transactions ----------

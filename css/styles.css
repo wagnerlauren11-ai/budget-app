@@ -721,3 +721,14 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .text-ok { color: var(--ok); }
 .text-warn { color: var(--warn); }
 .rule-row { display: flex; align-items: center; gap: 8px; }
+
+/* Payment question section and duplicates */
+.paid-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.paid-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.paid-info { flex: 1 1 180px; min-width: 0; }
+.paid-row-amt { margin-left: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.paid-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.paid-buttons .btn { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
+.dup-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.dup-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.dup-row .btn { min-height: 34px; padding: 4px 12px; font-size: 0.8125rem; }

@@ -5,6 +5,7 @@ import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
 import { expenseParts } from '../categorize.js';
+import { duplicateIds, reviewDuplicates } from '../attention.js';
 import { renderReview, reviewCount, reviewClick, reviewChange } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
@@ -49,7 +50,7 @@ function filteredTx(s) {
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
-function txRow(s, t) {
+function txRow(s, t, dupes = new Set()) {
   let title;
   let sub;
   let amount;
@@ -72,7 +73,7 @@ function txRow(s, t) {
   return `
     <button type="button" class="entry-row" data-action="edit-tx" data-id="${t.id}">
       <span class="entry-main">
-        <span class="entry-title">${escapeHtml(title)}</span>
+        <span class="entry-title">${escapeHtml(title)}${dupes.has(t.id) ? ' <span class="chip warn">Possible duplicate</span>' : ''}</span>
         <span class="entry-sub muted">${escapeHtml(sub)}</span>
       </span>
       <span class="entry-nums">${amount}</span>
@@ -81,6 +82,7 @@ function txRow(s, t) {
 
 function txList(s) {
   const list = filteredTx(s);
+  const dupes = duplicateIds(s);
   if (!list.length) return `<p class="muted">${s.transactions.length ? 'No transactions match.' : 'No transactions yet. Tap Add or the + button to record an expense.'}</p>`;
   const days = new Map();
   for (const t of list) {
@@ -90,7 +92,7 @@ function txList(s) {
   return [...days.entries()].map(([date, ts]) => `
     <div class="day-group">
       <div class="day-head"><span>${parseDate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
-      ${ts.map((t) => txRow(s, t)).join('')}
+      ${ts.map((t) => txRow(s, t, dupes)).join('')}
     </div>`).join('');
 }
 
@@ -644,7 +646,9 @@ function bind(main, store, tab) {
     const id = btn.dataset.id;
     switch (btn.dataset.action) {
       case 'add-tx': return openTransactionDialog(store, { preset: tab === 'accounts' ? {} : {} });
-      case 'edit-tx': return openTransactionDialog(store, { tx: s.transactions.find((t) => t.id === id) });
+      case 'edit-tx':
+        if (duplicateIds(s).has(id)) return reviewDuplicates(store, id);
+        return openTransactionDialog(store, { tx: s.transactions.find((t) => t.id === id) });
       case 'month-prev': ui.month = shiftMonth(ui.month, -1); return rerender();
       case 'month-next': ui.month = shiftMonth(ui.month, 1); return rerender();
       case 'month-today': ui.month = monthKey(new Date()); return rerender();

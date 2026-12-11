@@ -10,7 +10,7 @@ import {
 import { inRange } from '../dates.js';
 import { payOccurrence } from './bills.js';
 import { versionLabel } from '../version.js';
-import { activeReminders, duePayments, markedNotPaid, askPaid, openFix } from '../attention.js';
+import { activeReminders, duePayments, markedNotPaid, answerPaid, openPayForm, openFix, duplicateGroups, reviewDuplicates } from '../attention.js';
 
 const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
 
@@ -43,9 +43,13 @@ export function renderDashboard(main, store) {
   const reminders = activeReminders(s);
   const remindedApr = new Set(reminders.filter((r) => r.kind === 'account' && r.fields.includes('apr')).map((r) => r.itemId));
   const rateAlerts = noRate.filter((a) => !remindedApr.has(a.id));
-  // Bills due today or earlier that you said aren't paid yet, plus anything overdue.
   const toCheck = s.transactions.filter((t) => t.review).length;
-  const unpaid = duePayments(s).filter((o) => o.status === 'overdue' || markedNotPaid(o));
+  // Bills due today or earlier: unanswered ones are asked in their own section; ones you said
+  // aren't paid yet go under Needs attention.
+  const dueNow = duePayments(s);
+  const toConfirm = dueNow.filter((o) => !o.item.autopay && !markedNotPaid(o));
+  const unpaid = dueNow.filter((o) => markedNotPaid(o));
+  const dupes = duplicateGroups(s);
   const work = workAccounts(s).filter((w) => w.balance > 0.005);
   const transferDay = s.settings.transferDay;
   const isTransferDay = transferDay != null && now.getDay() === Number(transferDay);
@@ -103,16 +107,38 @@ export function renderDashboard(main, store) {
         <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span>${plan.extra ? `<span>+ ${money(plan.extra)} extra</span>` : ''}</div>
       </a>` : ''}
 
-    ${unpaid.length || budgetAlerts.length || rateAlerts.length || reminders.length || toCheck ? `
+    ${unpaid.length || budgetAlerts.length || rateAlerts.length || reminders.length || toCheck || dupes.length ? `
       <section class="card alerts" role="note">
         <h2>Needs attention</h2>
         <ul class="alert-list">
-          ${unpaid.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> ${o.status === 'overdue' ? 'Overdue' : 'Not paid'}</span> <button type="button" class="link-like" data-action="ask-paid" data-id="${o.item.id}" data-date="${dayKey(o.date)}">${escapeHtml(o.item.name)} · ${money(o.item.amount)} ${o.days < 0 ? 'was' : 'is'} due ${o.days === 0 ? 'today' : o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</button></li>`).join('')}
+          ${unpaid.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> ${o.status === 'overdue' ? 'Overdue' : 'Not paid'}</span> <button type="button" class="link-like" data-action="pay-now" data-id="${o.item.id}" data-date="${dayKey(o.date)}">${escapeHtml(o.item.name)} · ${money(o.item.amount)} ${o.days < 0 ? 'was' : 'is'} due ${o.days === 0 ? 'today' : o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. Tap to record it once paid</button></li>`).join('')}
+          ${dupes.map((g) => `<li><span class="chip warn">Duplicate?</span> <button type="button" class="link-like" data-action="dupes" data-id="${g[0].id}">${escapeHtml(g[0].payee)} · ${money(g[0].amount)} on ${parseDate(g[0].date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} is entered ${g.length} times</button></li>`).join('')}
           ${budgetAlerts.map((r) => `<li><span class="chip ${r.spent > r.budget ? 'over' : 'warn'}">${r.spent > r.budget ? '<span aria-hidden="true">!</span> Over budget' : 'Almost used'}</span> ${escapeHtml(r.cat.name)} · ${money(r.spent)} of ${money(r.budget)}</li>`).join('')}
           ${toCheck ? `<li><span class="chip warn">Review</span> <a href="#/money/review">${toCheck} imported transaction${toCheck === 1 ? '' : 's'} to check categories</a></li>` : ''}
           ${rateAlerts.map((a) => `<li><span class="chip warn">Missing</span> <button type="button" class="link-like" data-action="fix" data-kind="account" data-id="${a.id}" data-fields="apr">${escapeHtml(a.name)}: look up the interest rate (APR) and add it</button></li>`).join('')}
           ${reminders.map((r) => `<li><span class="chip warn">Reminder</span> <button type="button" class="link-like" data-action="fix" data-kind="${r.kind}" data-id="${r.itemId}" data-fields="${r.fields.join(',')}">${escapeHtml(r.item.name)}: fill in ${escapeHtml(listJoin(r.labels.map((l) => l.toLowerCase())))}</button></li>`).join('')}
         </ul>
+      </section>` : ''}
+
+    ${toConfirm.length ? `
+      <section class="card paid-section">
+        <h2>Has this payment been completed?</h2>
+        <p class="muted small">Bills and subscriptions that were due. Yes records the payment, No moves it to Needs attention, Update details opens the bill.</p>
+        <div class="paid-list">
+          ${toConfirm.map((o) => `
+            <div class="paid-row">
+              <div class="paid-info">
+                <strong>${escapeHtml(o.item.name)}</strong>
+                <span class="paid-row-amt">${money(o.item.amount)}</span>
+                <span class="muted small block">${o.days === 0 ? 'Due today' : `${o.status === 'overdue' ? 'Was due' : 'Due'} ${o.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`}${o.item.accountId ? ` · ${escapeHtml(s.accounts.find((a) => a.id === o.item.accountId)?.name || '')}` : ''}</span>
+              </div>
+              <div class="paid-buttons" role="group" aria-label="Has ${escapeHtml(o.item.name)} been paid?">
+                <button type="button" class="btn" data-action="paid-yes" data-id="${o.item.id}" data-date="${dayKey(o.date)}">Yes</button>
+                <button type="button" class="btn secondary" data-action="paid-no" data-id="${o.item.id}" data-date="${dayKey(o.date)}">No</button>
+                <button type="button" class="btn secondary" data-action="paid-update" data-id="${o.item.id}" data-date="${dayKey(o.date)}">Update details</button>
+              </div>
+            </div>`).join('')}
+        </div>
       </section>` : ''}
 
     <div class="stat-grid">
@@ -181,11 +207,12 @@ export function renderDashboard(main, store) {
       openTransactionDialog(store, { title: `Transfer from ${from.name}`, preset: { type: 'transfer', accountId: from.id, toAccountId: to?.id, amount } });
     }
     if (btn.dataset.action === 'fix') openFix(store, btn.dataset.kind, btn.dataset.id, btn.dataset.fields.split(',').filter(Boolean));
-    if (btn.dataset.action === 'ask-paid') askPaid(store, st.recurring.find((r) => r.id === btn.dataset.id), btn.dataset.date);
-    if (btn.dataset.action === 'pay') {
-      const item = st.recurring.find((r) => r.id === btn.dataset.id);
-      if (btn.dataset.date <= dayKey(new Date()) && item.kind !== 'income') askPaid(store, item, btn.dataset.date);
-      else payOccurrence(store, item, btn.dataset.date);
-    }
+    const item = btn.dataset.id && st.recurring.find((r) => r.id === btn.dataset.id);
+    if (btn.dataset.action === 'paid-yes') answerPaid(store, item, btn.dataset.date, 'yes');
+    if (btn.dataset.action === 'paid-no') answerPaid(store, item, btn.dataset.date, 'no');
+    if (btn.dataset.action === 'paid-update') answerPaid(store, item, btn.dataset.date, 'update');
+    if (btn.dataset.action === 'pay-now') openPayForm(store, item, btn.dataset.date);
+    if (btn.dataset.action === 'dupes') reviewDuplicates(store, btn.dataset.id);
+    if (btn.dataset.action === 'pay') payOccurrence(store, item, btn.dataset.date);
   };
 }

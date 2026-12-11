@@ -1,5 +1,5 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
-import { registerFixer, askAboutBlanks, askPaid } from '../attention.js';
+import { registerFixer, askAboutBlanks } from '../attention.js';
 import { openDialog } from '../dialog.js';
 import { monthNav, statusChip, options } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
@@ -281,13 +281,7 @@ function bind(main, store) {
       case 'view': ui.view = btn.dataset.view; return rerender();
       case 'add-recurring': return recurringDialog(store);
       case 'edit-recurring': return recurringDialog(store, s.recurring.find((r) => r.id === btn.dataset.id));
-      case 'occ': {
-        const item = s.recurring.find((r) => r.id === btn.dataset.id);
-        const paid = s.transactions.some((t) => t.recurringId === item.id && t.dueDate === btn.dataset.date);
-        // Due today or earlier and not recorded yet: ask whether it's been paid.
-        if (!paid && item.kind !== 'income' && btn.dataset.date <= today()) return askPaid(store, item, btn.dataset.date);
-        return payOccurrence(store, item, btn.dataset.date);
-      }
+      case 'occ': return payOccurrence(store, s.recurring.find((r) => r.id === btn.dataset.id), btn.dataset.date);
       default: return undefined;
     }
   };

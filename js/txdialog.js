@@ -1,6 +1,7 @@
 // One form for every money movement: expenses, income, transfers, bill payments, debt payments.
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { openSplit } from './views/review.js';
+import { storeName } from './categorize.js';
 import { openDialog } from './dialog.js';
 import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES } from './finance.js';
@@ -121,7 +122,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         amount,
         date: el.date.value,
         accountId: el.accountId.value || null,
-        payee: type === 'transfer' ? '' : el.payee.value.trim(),
+        payee: type === 'transfer' ? '' : storeName(el.payee.value),
         note: el.note.value.trim(),
         category: type === 'expense' ? el.category.value : null,
         source: type === 'income' ? el.source.value : null,

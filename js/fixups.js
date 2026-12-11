@@ -1,6 +1,7 @@
 // One-time changes to data already on the phone, for things set up earlier from the setup file.
 // Each fixup runs once (tracked in settings.fixups) and only changes items it recognizes by name.
 import { uid } from './utils.js';
+import { storeName } from './categorize.js';
 
 const FIXUPS = [
   {
@@ -18,6 +19,13 @@ const FIXUPS = [
           createdAt: new Date().toISOString(),
         });
       }
+    },
+  },
+  {
+    id: 'drop-dot-com-2026-12',
+    // Store names: "Amazon.com" -> "Amazon".
+    run(st) {
+      for (const t of st.transactions) if (t.payee && /\.com\b/i.test(t.payee)) t.payee = storeName(t.payee);
     },
   },
 ];
