@@ -4,6 +4,7 @@ import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
+import { guessCategory, guessSource } from './categorize.js';
 
 // ---------- CSV parsing ----------
 export function parseCSV(text) {
@@ -97,6 +98,7 @@ export function cleanPayee(v) {
   s = s.replace(/^(pos|debit card|debit|purchase|recurring|ach|card) (purchase |debit |payment )?/i, '');
   s = s.replace(/^(tst|sq|sp|pp|paypal)\s?\*\s?/i, '');
   s = s.replace(/\s+#?\d{3,}.*$/, '');
+  s = s.replace(/^([A-Za-z][\w.&' -]{2,})\*\S*$/, '$1'); // AMAZON.COM*AB12 -> AMAZON.COM
   s = s.trim();
   if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s\-/&])([a-z])/g, (_, a, c) => a + c.toUpperCase());
   return s.slice(0, 80) || (v || '').trim().slice(0, 80);
@@ -125,7 +127,7 @@ export function buildRows(s, rows, cols, accountId, flip) {
     const payee = cleanPayee(raw);
     const type = amt < 0 ? 'expense' : 'income';
     const amount = Math.round(Math.abs(amt) * 100) / 100;
-    const prev = matchPrevious(s, payee, type);
+    const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee);
     const dup = s.transactions.some((t) => (t.accountId === accountId || t.toAccountId === accountId)
       && Math.abs(t.amount - amount) < 0.005
       && Math.abs(parseDate(t.date) - parseDate(date)) <= 3 * 86400000);
@@ -133,8 +135,9 @@ export function buildRows(s, rows, cols, accountId, flip) {
     const cardPayment = isCredit && type === 'income';
     out.push({
       date, amount, type, payee, raw,
-      category: type === 'expense' ? (prev?.category || 'other') : null,
-      source: type === 'income' ? (prev?.source || null) : null,
+      category: type === 'expense' ? g.category : null,
+      source: type === 'income' ? g.source : null,
+      guess: g.guess,
       dup, cardPayment,
       include: !dup && !cardPayment,
     });
@@ -142,17 +145,6 @@ export function buildRows(s, rows, cols, accountId, flip) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function matchPrevious(s, payee, type) {
-  const name = payee.toLowerCase();
-  if (!name) return null;
-  const list = [...s.transactions].reverse().filter((t) => t.type === type && t.payee);
-  return list.find((t) => t.payee.toLowerCase() === name)
-    || list.find((t) => {
-      const p = t.payee.toLowerCase();
-      return p.length >= 4 && (name.startsWith(p) || p.startsWith(name));
-    })
-    || null;
-}
 
 // ---------- Dialog ----------
 export function openCsvImport(store, defaultAccountId) {
@@ -163,7 +155,6 @@ export function openCsvImport(store, defaultAccountId) {
     return;
   }
   const st = { rows: [], headers: [], cols: null, items: [], flip: false };
-  const cats = s.categories.filter((c) => !c.archived && c.auto !== 'savings');
 
   openDialog({
     title: 'Import from bank file',
@@ -224,7 +215,7 @@ export function openCsvImport(store, defaultAccountId) {
         preview.innerHTML = `
           <div class="csv-summary">
             <strong>${n} of ${st.items.length} selected</strong>
-            <span class="muted small">Unticked: already in the app or card payments</span>
+            <span class="muted small">Unticked: already in the app or card payments. You'll check categories on the next screen.</span>
           </div>
           <div class="csv-list">
             ${st.items.map((x, i) => `
@@ -240,9 +231,6 @@ export function openCsvImport(store, defaultAccountId) {
                     ${x.dup ? ' · <span class="chip warn">Looks already added</span>' : ''}
                     ${x.cardPayment ? ' · <span class="chip neutral">Card payment or refund</span>' : ''}
                   </div>
-                  ${x.type === 'expense' ? `
-                  <select data-cat="${i}" aria-label="Category for ${escapeHtml(x.payee)}">${options(cats, x.category)}</select>` : `
-                  <select data-src="${i}" aria-label="Income source for ${escapeHtml(x.payee)}"><option value="">Income source…</option>${options(store.state.incomeSources, x.source)}</select>`}
                 </div>
               </div>`).join('')}
           </div>`;
@@ -280,8 +268,7 @@ export function openCsvImport(store, defaultAccountId) {
         } else if (t.dataset.i != null) {
           st.items[+t.dataset.i].include = t.checked;
           renderPreview();
-        } else if (t.dataset.cat != null) st.items[+t.dataset.cat].category = t.value;
-        else if (t.dataset.src != null) st.items[+t.dataset.src].source = t.value || null;
+        }
       });
     },
     onSubmit(form) {
@@ -296,11 +283,12 @@ export function openCsvImport(store, defaultAccountId) {
             id: uid(), type: x.type, amount: x.amount, date: x.date, accountId,
             payee: x.payee, note: '', category: x.category, source: x.source,
             toAccountId: null, debtId: null, goalId: null, recurringId: null, dueDate: null,
-            imported: true, createdAt: now,
+            imported: true, review: true, guess: x.guess, createdAt: now,
           });
         }
       });
-      toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}`);
+      toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}. Now check their categories.`);
+      setTimeout(() => { location.hash = '#/money/review'; }, 50);
       return undefined;
     },
   });

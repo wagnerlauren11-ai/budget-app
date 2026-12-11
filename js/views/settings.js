@@ -84,6 +84,20 @@ export function renderSettings(main, store) {
 
     <section class="card">
       <div class="card-head">
+        <h2>Category rules</h2>
+        <button class="btn secondary" type="button" data-action="add-rule">Add</button>
+      </div>
+      ${(store.state.categoryRules || []).length ? [...store.state.categoryRules].sort((a, b) => a.match.localeCompare(b.match)).map((r) => `
+        <div class="entry-row rule-row">
+          <span class="entry-main"><span class="entry-title">${escapeHtml(r.match.replace(/\b[a-z]/g, (c) => c.toUpperCase()))}</span><span class="entry-sub muted">Filed under ${escapeHtml(store.state.categories.find((c) => c.id === r.category)?.name || 'Other')}</span></span>
+          <button type="button" class="btn-link" data-action="edit-rule" data-id="${r.id}">Edit</button>
+          <button type="button" class="icon-btn" data-action="delete-rule" data-id="${r.id}" aria-label="Delete rule for ${escapeHtml(r.match)}">&times;</button>
+        </div>`).join('') : '<p class="muted">No rules yet. When you change a category while reviewing a bank import, you can save it as a rule here.</p>'}
+      <p class="muted small">Imported transactions whose description contains the store name are filed in that category.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
         <h2>Income sources</h2>
         <button class="btn secondary" type="button" data-action="add-source">Add</button>
       </div>
@@ -151,6 +165,15 @@ export function renderSettings(main, store) {
     const btn = ev.target.closest('[data-action], [data-scheme]');
     if (!btn || !main.contains(btn)) return;
     if (btn.dataset.scheme) setSetting('colorScheme', btn.dataset.scheme);
+    if (btn.dataset.action === 'add-rule') ruleDialog(store);
+    if (btn.dataset.action === 'edit-rule') ruleDialog(store, store.state.categoryRules.find((r) => r.id === btn.dataset.id));
+    if (btn.dataset.action === 'delete-rule') {
+      const r = store.state.categoryRules.find((x) => x.id === btn.dataset.id);
+      if (confirm(`Delete the rule for "${r.match}"? Transactions already filed stay where they are.`)) {
+        store.update((st) => { st.categoryRules = st.categoryRules.filter((x) => x.id !== r.id); });
+        toast('Rule deleted');
+      }
+    }
     if (btn.dataset.action === 'add-source') sourceDialog(store);
     if (btn.dataset.action === 'edit-source') sourceDialog(store, store.state.incomeSources.find((x) => x.id === btn.dataset.id));
   };
@@ -214,6 +237,28 @@ function sourceDialog(store, src) {
       if (s.incomeSources.some((x) => x.id !== src?.id && x.name.toLowerCase() === name.toLowerCase())) return 'That source already exists.';
       if (src) store.patch('incomeSources', src.id, { name });
       else store.add('incomeSources', { id: uid(), name });
+      return undefined;
+    },
+  });
+}
+
+function ruleDialog(store, rule) {
+  const cats = store.state.categories.filter((c) => !c.archived && c.auto !== 'savings');
+  openDialog({
+    title: rule ? 'Edit rule' : 'Add rule',
+    body: `
+      <label class="field">Store name<input name="match" maxlength="40" value="${escapeHtml(rule?.match || '')}" placeholder="Shell"></label>
+      <label class="field">File under<select name="category">${cats.map((c) => `<option value="${c.id}" ${c.id === rule?.category ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
+      <p class="muted small">Any imported transaction with this name in its description goes in this category.</p>`,
+    onSubmit(form) {
+      const match = form.elements.match.value.trim().toLowerCase();
+      if (!match) return 'Enter a store name.';
+      const category = form.elements.category.value;
+      store.update((st) => {
+        st.categoryRules = (st.categoryRules || []).filter((r) => r.id !== rule?.id && r.match !== match);
+        st.categoryRules.push({ id: rule?.id || uid(), match, category, createdAt: rule?.createdAt || new Date().toISOString() });
+      });
+      toast('Rule saved');
       return undefined;
     },
   });

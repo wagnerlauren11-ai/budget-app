@@ -53,7 +53,7 @@ function renderNav(active) {
       const on = r === active || r.path === active.parent;
       return `
       <a href="#/${r.path}" class="nav-link${on ? ' active' : ''}" ${on ? 'aria-current="page"' : ''}>
-        ${icon(r.icon)}<span>${r.label}</span>${r.path === 'time' && store.state.activeTimer ? '<span class="nav-dot" title="Stopwatch running"></span>' : ''}
+        ${icon(r.icon)}<span>${r.label}</span>${r.path === 'time' && store.state.activeTimer ? '<span class="nav-dot" title="Stopwatch running"></span>' : ''}${r.path === 'money' && store.state.transactions.some((t) => t.review) ? `<span class="nav-count" title="Transactions to review">${store.state.transactions.filter((t) => t.review).length}</span>` : ''}
       </a>`;
     }).join('')}
   `;

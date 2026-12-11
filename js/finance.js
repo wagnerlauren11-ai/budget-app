@@ -1,5 +1,6 @@
 // Money math shared by every page. Pure functions of the saved state.
 import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
+import { expenseParts } from './categorize.js';
 import { entryEarnings } from './timecalc.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -192,7 +193,7 @@ export function spendingByCategory(s, range) {
   const add = (k, v) => { spent[k] = (spent[k] || 0) + v; };
   for (const t of s.transactions) {
     if (!inRange(parseDate(t.date), range)) continue;
-    if (t.type === 'expense') add(t.category || 'other', t.amount);
+    if (t.type === 'expense') for (const p of expenseParts(t)) add(p.category, p.amount);
     else if (t.type === 'transfer') {
       const to = accountType(s, t.toAccountId);
       if (to === 'credit') add('debt', t.amount);

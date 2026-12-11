@@ -4,6 +4,8 @@ import { barChart } from '../charts.js';
 import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
+import { expenseParts } from '../categorize.js';
+import { renderReview, reviewCount, reviewClick, reviewChange } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
 import { inRange } from '../dates.js';
@@ -17,15 +19,17 @@ const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '
 const SUBS = [['activity', 'Activity'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['savings', 'Savings']];
 
 export function renderMoney(main, store, sub) {
-  const tab = SUBS.some(([id]) => id === sub) ? sub : 'activity';
   const s = store.state;
-  const body = { activity, accounts, budget, savings }[tab](s);
+  const n = reviewCount(s);
+  const subs = n || sub === 'review' ? [...SUBS, ['review', n ? `Review (${n})` : 'Review']] : SUBS;
+  const tab = subs.some(([id]) => id === sub) ? sub : 'activity';
+  const body = { activity, accounts, budget, savings, review: renderReview }[tab](s);
   main.innerHTML = `
     <header class="page-header page-header-row">
       <h1>Money</h1>
       <button class="btn" type="button" data-action="add-tx">Add</button>
     </header>
-    ${tabs('money', SUBS, tab)}
+    ${tabs('money', subs, tab)}
     ${body}`;
   bind(main, store, tab);
 }
@@ -59,10 +63,11 @@ function txRow(s, t) {
     amount = `<span class="amt in">+${money(t.amount)}</span>`;
   } else {
     title = t.payee || catName(s, t.category);
-    sub = [catName(s, t.category), acctName(s, t.accountId)].filter(Boolean).join(' · ');
+    sub = [expenseParts(t).length > 1 ? `Split: ${expenseParts(t).map((p) => catName(s, p.category)).join(' + ')}` : catName(s, t.category), acctName(s, t.accountId)].filter(Boolean).join(' · ');
     amount = `<span class="amt">&minus;${money(t.amount)}</span>`;
   }
   if (t.auto) sub += ' · automatic';
+  if (t.review) sub += ' · to review';
   if (t.note) sub += ` · ${t.note}`;
   return `
     <button type="button" class="entry-row" data-action="edit-tx" data-id="${t.id}">
@@ -95,7 +100,7 @@ function activity(s) {
   let spent = 0;
   for (const t of s.transactions) {
     if (t.type !== 'expense' || !inRange(parseDate(t.date), range)) continue;
-    spentBy[t.category || 'other'] = (spentBy[t.category || 'other'] || 0) + t.amount;
+    for (const p of expenseParts(t)) spentBy[p.category] = (spentBy[p.category] || 0) + p.amount;
     spent += t.amount;
   }
   const income = manualIncome(s, range) + timeIncome(s, range).total;
@@ -133,6 +138,8 @@ function activity(s) {
       <div class="card stat"><span class="stat-label">Spent</span><span class="stat-value">${money(spent)}</span><span class="muted small">Expenses</span></div>
       <div class="card stat"><span class="stat-label">Difference</span><span class="stat-value">${income - spent < 0 ? '&minus;' : ''}${money(Math.abs(income - spent))}</span><span class="muted small">${income >= spent ? 'More in than out' : 'More out than in'}</span></div>
     </div>
+
+    ${reviewCount(s) ? `<a class="card notice review-banner" href="#/money/review"><span><strong>${reviewCount(s)} imported transaction${reviewCount(s) === 1 ? '' : 's'} to review</strong><span class="muted small block">Check they're in the right categories</span></span><span aria-hidden="true">&#8250;</span></a>` : ''}
 
     <section class="card">
       <div class="card-head">
@@ -464,7 +471,7 @@ function budget(s) {
 
 function categoryDialog(store, cat) {
   const s = store.state;
-  const used = cat && s.transactions.some((t) => t.category === cat.id);
+  const used = cat && s.transactions.some((t) => expenseParts(t).some((p) => p.category === cat.id));
   const amount = cat ? budgetFor(s, cat.id, ui.month) : '';
   let extra = '';
   if (cat && !cat.auto) extra = used ? `<button type="button" class="btn danger" data-archive>${cat.archived ? 'Restore' : 'Archive'}</button>` : '<button type="button" class="btn danger" data-delete>Delete</button>';
@@ -628,6 +635,11 @@ function bind(main, store, tab) {
   main.onclick = (ev) => {
     const btn = ev.target.closest('[data-action]');
     if (!btn || !main.contains(btn)) return undefined;
+    if (tab === 'review') {
+      const r = reviewClick(store, btn);
+      if (r === true) return rerender();
+      if (r === false) return undefined;
+    }
     const s = store.state;
     const id = btn.dataset.id;
     switch (btn.dataset.action) {
@@ -657,6 +669,7 @@ function bind(main, store, tab) {
     }
   };
   main.onchange = (ev) => {
+    if (tab === 'review' && reviewChange(store, ev.target)) { rerender(); return; }
     if (ev.target.id === 'f-account') { ui.account = ev.target.value; rerender(); }
     if (ev.target.id === 'f-type') { ui.type = ev.target.value; rerender(); }
   };

@@ -1,5 +1,6 @@
 // One form for every money movement: expenses, income, transfers, bill payments, debt payments.
 import { uid, escapeHtml, money, toast } from './utils.js';
+import { openSplit } from './views/review.js';
 import { openDialog } from './dialog.js';
 import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES } from './finance.js';
@@ -21,7 +22,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
   openDialog({
     title: title || (tx ? 'Edit transaction' : 'Add transaction'),
     submitLabel: tx ? 'Save' : 'Add',
-    extraButtons: tx ? '<button type="button" class="btn danger" data-delete>Delete</button>' : '',
+    extraButtons: tx ? `<button type="button" class="btn danger" data-delete>Delete</button>${tx.type === 'expense' ? '<button type="button" class="btn secondary" data-split>Split</button>' : ''}` : '',
     body: `
       <div class="segmented full" role="radiogroup" aria-label="Type">
         ${TYPES.map(([id, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${id}" ${v.type === id ? 'checked' : ''}><span>${label}</span></label>`).join('')}
@@ -46,6 +47,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       <label class="field" data-show="expense">Category
         <select name="category">${options(cats, v.category || 'other')}</select>
       </label>
+      ${tx?.splits?.length > 1 ? `<p class="muted small" data-show="expense">Split: ${tx.splits.map((p) => `${escapeHtml(s.categories.find((c) => c.id === p.category)?.name || 'Other')} ${money(p.amount)}`).join(' + ')}. Changing the category or amount here removes the split.</p>` : ''}
       ${debts.length ? `
       <label class="field" data-show="expense" data-debt>Paying off debt
         <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}</select>
@@ -96,6 +98,10 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         sync();
       });
 
+      form.querySelector('[data-split]')?.addEventListener('click', () => {
+        close();
+        setTimeout(() => openSplit(store, store.state.transactions.find((t) => t.id === tx.id)), 50);
+      });
       form.querySelector('[data-delete]')?.addEventListener('click', () => {
         if (!confirm(tx.recurringId ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?')) return;
         close();
@@ -123,12 +129,14 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
         goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
         recurringId: v.recurringId || null,
+        review: false,
         dueDate: v.dueDate || null,
       };
       if (type === 'transfer') {
         if (!data.accountId || !data.toAccountId) return 'Choose both accounts for a transfer.';
         if (data.accountId === data.toAccountId) return 'Choose two different accounts.';
       }
+      if (tx?.splits && (type !== 'expense' || amount !== tx.amount || data.category !== tx.category)) data.splits = null;
       if (tx) {
         store.patch('transactions', tx.id, data);
         toast('Saved');

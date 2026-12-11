@@ -15,7 +15,7 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish version 3.6: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
+- [ ] Publish version 3.7: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
 - [ ] **Reminder:** look up the Indigo card's interest rate (APR) and add it (Debt › Indigo). Home shows a reminder until it's filled in
@@ -26,6 +26,11 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] Bank import review: grouped by store, then one at a time (Money › Review), with a count on the Money tab
+- [x] Category rules ("Always file Shell under Gas?"), editable in Settings
+- [x] Smarter first guesses from store keywords, with "Check this" on unsure ones
+- [x] Split one charge across categories (budgets and totals count each part)
+- [x] Version 3.7
 - [x] Version line shows the time of the update as well as the date (version 3.6)
 - [x] Needs attention links open the exact form with the empty box highlighted
 - [x] After saving, a pop-up offers to add a reminder for empty boxes or leave them blank

@@ -31,7 +31,8 @@ export const DEFAULT_CATEGORIES = [
                    creditLimit, apr, minPayment, dueDay, note, archived, createdAt }
   transactions:  { id, date: 'YYYY-MM-DD', type: 'expense'|'income'|'transfer', amount,
                    accountId, toAccountId, category, source, payee, note,
-                   recurringId, dueDate, debtId, goalId, auto }
+                   recurringId, dueDate, debtId, goalId, auto,
+                   imported, review (true = waiting in the review list), guess, splits: [{ category, amount }] }
   categories:    { id, name, auto?, archived? }
   budgetHistory: { categoryId: [{ from: 'YYYY-MM', amount }] }
   incomeSources: { id, name }
@@ -42,6 +43,7 @@ export const DEFAULT_CATEGORIES = [
                    apr, minPayment, dueDay, agency, paymentPlan, note, archived, createdAt }
   savingsGoals:  { id, name, target, targetDate, accountId, startingSaved, createdAt }
   notes:         { id, regarding, text, createdAt, updatedAt }
+  categoryRules: { id, match: 'store name', category, createdAt }   // imports from this store get this category
   reminders:     { id, kind: 'account'|'debt'|'recurring'|'project'|'goal', itemId, fields: [], createdAt }
   debtPlans:     { id, name, debtIds: [], mode: 'monthly'|'date', monthly, targetDate: 'YYYY-MM', strategy, createdAt }
 */
@@ -78,11 +80,12 @@ function defaultState() {
     notes: [],
     debtPlans: [],
     reminders: [],
+    categoryRules: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
-  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders'];
+  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.
