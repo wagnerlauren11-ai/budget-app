@@ -2,6 +2,7 @@ import { store } from './store.js';
 import { toast } from './utils.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderSettings } from './views/settings.js';
+import { renderTime } from './views/time.js';
 import { placeholder } from './views/placeholder.js';
 
 const ICONS = {
@@ -15,14 +16,7 @@ const ICONS = {
 
 const routes = [
   { path: 'dashboard', label: 'Home', icon: 'home', render: renderDashboard },
-  {
-    path: 'time', label: 'Time', icon: 'time',
-    render: placeholder('Time tracking', 2, [
-      'Projects with their own pay rate',
-      'Stopwatch that keeps running when the app is closed',
-      'Hours and earnings by day of week, month and year, with charts',
-    ]),
-  },
+  { path: 'time', label: 'Time', icon: 'time', render: renderTime },
   {
     path: 'money', label: 'Money', icon: 'money',
     render: placeholder('Accounts & transactions', 3, [
@@ -67,7 +61,7 @@ function renderNav(active) {
     <div class="nav-brand">${icon('money')}<span>Budget</span></div>
     ${routes.map((r) => `
       <a href="#/${r.path}" class="nav-link${r === active ? ' active' : ''}" ${r === active ? 'aria-current="page"' : ''}>
-        ${icon(r.icon)}<span>${r.label}</span>
+        ${icon(r.icon)}<span>${r.label}</span>${r.path === 'time' && store.state.activeTimer ? '<span class="nav-dot" title="Stopwatch running"></span>' : ''}
       </a>`).join('')}
   `;
 }
@@ -78,6 +72,8 @@ function render() {
   renderNav(route);
   // Keep scroll position on data changes; reset it when switching sections.
   const switching = route.path !== lastPath;
+  main.onclick = null;
+  main.onchange = null;
   route.render(main, store);
   if (switching) {
     window.scrollTo(0, 0);

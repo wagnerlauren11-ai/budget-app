@@ -4,27 +4,13 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 **Approach:** a plain HTML/CSS/JavaScript web app (no build tools needed) that installs on your phone like an app, hosted free on GitHub Pages from your own repo. Your financial data stays on your device (browser storage), never in the GitHub repo, with download/restore backups.
 
+**Live site:** https://wagnerlauren11-ai.github.io/budget-app/ · **To publish updates:** open GitHub Desktop and click **Push origin**
+
 **Preview on this Mac:** run `python3 -m http.server 8765` in this folder, then open http://localhost:8765
 
 ---
 
 ## To Do
-
-### Phase 0 — Decisions & setup
-- [ ] Decide public vs. private GitHub repo (GitHub Pages on a free account requires a public repo; your data is never in the repo either way)
-- [ ] Create the GitHub repo and push the code
-- [ ] Turn on GitHub Pages (Settings → Pages → deploy from `main` branch, root folder)
-
-### Phase 2 — Time tracking
-- [ ] Projects list with a pay rate for each project (add / edit / archive)
-- [ ] Stopwatch: start, pause, resume, stop — tied to a project
-- [ ] Stopwatch keeps running if the page is closed or the phone locks
-- [ ] Manual time entry and editing past entries (for forgotten start/stops)
-- [ ] Automatic earnings per entry (hours × that project's rate)
-- [ ] Totals: hours and earnings per day, week, month, year
-- [ ] Hours by day of the week (Mon–Sun breakdown)
-- [ ] Charts: hours per day/week, earnings per month, split by project
-- [ ] Filters by date range and project
 
 ### Phase 3 — Accounts & transactions
 - [ ] Add accounts: multiple debit/checking and credit cards (name, last 4 digits only, type)
@@ -81,6 +67,11 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 - [x] Scaffold the project folder structure
 - [x] Initialize git in this folder
 - [x] Make it installable on phone/desktop (app manifest, icons, offline support)
+- [x] Make the GitHub repo public (needed for free GitHub Pages; data never goes in the repo)
+- [x] Create the GitHub repo (wagnerlauren11-ai/budget-app) and upload the code with GitHub Desktop
+- [x] Turn on GitHub Pages — live at https://wagnerlauren11-ai.github.io/budget-app/
+- [x] Make a QR code for the site (qr-code.png)
+- [x] Install on iPhone home screen (through Chrome)
 
 ### Phase 1 — Foundation
 - [x] Design the data model (projects, time entries, accounts, transactions, bills, debts)
@@ -88,3 +79,15 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 - [x] App shell: navigation between Home, Time, Money, Bills, Debt and Settings (bottom tabs on phone, sidebar on desktop)
 - [x] Settings page (currency, week start day, light/dark theme)
 - [x] Backup: download all data to a file and restore it, with a reminder on Home when a backup is over a week old
+
+### Phase 2 — Time tracking
+- [x] Projects list with a pay rate for each project (add / edit / archive / delete)
+- [x] Stopwatch: start, pause, resume, stop & save, discard — tied to a project
+- [x] Stopwatch keeps running if the app is closed or the phone locks
+- [x] Manual time entry (start & end with break, or total hours) and editing/deleting past entries; handles shifts past midnight
+- [x] Automatic earnings per entry (hours × rate); changing a project's rate keeps past earnings unless you choose to update them
+- [x] Totals: hours and earnings for today, this week, this month, this year
+- [x] Hours by day of the week, with totals and averages
+- [x] Charts: hours or earnings by day (week/month view) and by month (year view), split by project, tap a bar for details
+- [x] Filters: week / month / year with previous/next, plus filter by project
+- [x] Home page shows hours this week and earnings this month, and a banner while the stopwatch runs
