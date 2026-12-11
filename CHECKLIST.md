@@ -14,76 +14,19 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
-### Phase 2b — Earnings goal (additions to time tracking)
-- [ ] Add Saturday as a week-start option (weeks run Saturday–Friday)
-- [ ] Mark each project as "counts toward goal" or "extra money"
-- [ ] Monthly earnings goal for goal projects
-- [ ] Weekly Goal: remaining monthly goal split across remaining weeks by days (partial weeks get a smaller share), recalculated after each week ends
-- [ ] Goal progress on the Time page and Home (this week and this month, plus extra money shown separately)
+### Your setup (on your phone)
+- [ ] Publish the update: GitHub Desktop → **Push origin**
+- [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
+- [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
+- [ ] Grocery Money: set its day and amount when known, then tick Active (Bills › Manage)
 
-### Phase 3 — Accounts & transactions
-- [ ] Account types: checking, savings, work account (where job earnings collect), credit card
-- [ ] Credit cards: total credit line, amount used, amount available (automatic), interest rate, due date — entered by you
-- [ ] Enter an expense or deposit manually in a few taps (amount, account, category, date, note)
-- [ ] Running balances update automatically for each account
-- [ ] Transfers between accounts (work account → checking, checking → savings, paying a card)
-- [ ] Weekly transfer reminder on your chosen day, showing how much is waiting in the work account
-- [ ] Income sources you can add/edit/remove; deposits tagged by source
-- [ ] Spending categories you can add/edit/remove, with smart defaults (remembers category for repeat merchants)
-- [ ] Transaction list with search and filters
-- [ ] Spending charts: by category, by account, month over month
-- [ ] Optional: import transactions from a bank CSV file
-
-### Phase 3b — Category budgets
-- [ ] Monthly budget amount per category; actual spending fills in automatically; amount left and progress bar
-- [ ] Bills, debt payments and subscriptions budget rows calculated automatically from their own sections
-- [ ] Budget vs. actual chart by category
-- [ ] Warning when a category is close to or over budget
-
-### Phase 4 — Monthly bills, subscriptions & scheduled income
-- [ ] Recurring bills list (name, amount, due day, account it's paid from)
-- [ ] Subscriptions as their own group, with monthly and yearly cost totals
-- [ ] Scheduled income (money that arrives on a set schedule)
-- [ ] Monthly overview / beginning-of-month checklist: what's due, when, paid vs. unpaid
-- [ ] Calendar view of due dates
-- [ ] Mark a bill paid → automatically creates the expense transaction
-- [ ] Upcoming/overdue alerts on the dashboard
-- [ ] Optional: browser/phone notifications before due dates
-
-### Phase 5 — Debt tracking & payoff
-- [ ] Debt home page: totals across all debts (credit cards + loans + other), total credit used vs. available
-- [ ] Credit card debt pulled automatically from the credit card accounts
-- [ ] Loans with a balance (e.g. car loan) — paying the linked monthly bill lowers the balance
-- [ ] Other debts: medical (several providers), collections (with agency name), tax debt (with or without a payment plan), other
-- [ ] Each debt: balance, interest rate, minimum payment, due date, status, notes
-- [ ] Log payments against a debt → balance updates automatically
-- [ ] Payoff optimizer: highest interest rate first (avalanche), with snowball for comparison
-- [ ] "Extra money per month" input → recommended payment for each debt
-- [ ] Projected payoff date and total interest saved
-- [ ] Debt-free timeline chart
-
-### Phase 5b — Savings goals
-- [ ] Add / edit / delete savings goals (name, target amount, target date)
-- [ ] Progress bars and "save $X a month to reach this on time"
-- [ ] Transfers to the savings account count toward goals
-- [ ] Alert when a goal is falling behind
-
-### Phase 6 — Dashboard & automation
-- [ ] Money left this month at the top of Home (income − bills − budgets − debt payments)
-- [ ] Home dashboard: earnings vs. goal, spending, bills due, total debt, savings progress
-- [ ] Income from time tracking flows into budget totals
-- [ ] Automatic new month: budgets and bills carry over, past months saved and comparable
-- [ ] Monthly summary (income vs. expenses vs. debt payments)
-- [ ] Notes: attach notes to bills, debts, transactions and time entries, plus a general notes page
-- [ ] Quick-add button for expenses from any screen
+### Optional extras
+- [ ] Import transactions from a bank CSV file
+- [ ] Browser/phone notifications before due dates
+- [ ] Custom date ranges in time reports (e.g. pay periods)
 
 ### Phase 7 — Polish & launch
-- [ ] Mobile-friendly layout check on phone
-- [ ] Test calculations (earnings, goals, balances, interest, payoff math)
-- [ ] Starter setup file with your names (accounts, cards, categories, bills, subscriptions, debts, goals) — no amounts, kept off GitHub, loaded with Restore from backup
-- [ ] Enter your real amounts in the app
 - [ ] Write a short README (how to use, how to back up)
-- [ ] Final deploy and install on your phone
 
 ---
 
@@ -123,3 +66,66 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 - [x] Charts: hours or earnings by day (week/month view) and by month (year view), split by project, tap a bar for details
 - [x] Filters: week / month / year with previous/next, plus filter by project
 - [x] Home page shows hours this week and earnings this month, and a banner while the stopwatch runs
+
+### Phase 2b — Earnings goal
+- [x] Saturday added as a week-start option (weeks run Saturday–Friday)
+- [x] Projects marked "counts toward goal" or "extra money"; earnings can flow into a chosen account
+- [x] Monthly earnings goal (carries over to the next month until changed)
+- [x] Weekly Goal split by days, recalculated after each week from what you actually earned
+- [x] Goal progress on the Time page and Home, with extra money shown separately
+
+### Phase 3 — Accounts & transactions
+- [x] Account types: checking, savings, work account, credit card
+- [x] Credit cards: total credit line, amount used, amount available (automatic), interest rate, minimum payment, due date
+- [x] Add expenses, income and transfers in a few taps; + button on every screen
+- [x] Running balances update automatically (job earnings flow into the work account)
+- [x] Transfers between accounts, including paying cards and moving money to savings
+- [x] Weekly transfer reminder on your chosen day, showing how much is waiting in the work account
+- [x] Income sources you can add/edit/remove
+- [x] Spending categories you can add/rename/archive; remembers category and account for repeat descriptions
+- [x] Transaction list with month, account and type filters plus search
+- [x] Spending charts: by category and last 6 months
+
+### Phase 3b — Category budgets
+- [x] Monthly budget per category with spent, left and progress bars; budgets carry forward month to month
+- [x] Bills, subscriptions and debt payment rows calculated automatically; savings row counts transfers to savings
+- [x] Budget vs. spent shown for every category
+- [x] "Almost used" and "Over budget" warnings (also on Home)
+
+### Phase 4 — Bills, subscriptions & scheduled income
+- [x] Bills, subscriptions and scheduled income: monthly, weekly, every 2 weeks or yearly
+- [x] Subscription monthly and yearly cost totals
+- [x] Month list with paid/unpaid, due soon and overdue status
+- [x] Calendar view of due dates
+- [x] Marking a bill paid creates the expense; a bill can pay down a linked debt (car payment → car loan)
+- [x] Autopay: bills and income marked automatically on their dates
+- [x] Overdue and coming-up bills on Home
+
+### Phase 5 — Debt
+- [x] Debt home page with total debt, credit used vs. available and utilization
+- [x] Credit card debt pulled from the credit card accounts
+- [x] Loans, medical, collections (with agency), taxes (payment plan or not), personal and other debts
+- [x] Log payments against a debt → balance updates
+- [x] Payoff plan: highest interest first or smallest balance first, with a monthly amount you choose
+- [x] What to pay on each debt this month, payoff dates, debt-free date, interest saved
+- [x] Total-owed-over-time chart
+
+### Phase 5b — Savings goals
+- [x] Add / edit / delete savings goals with target amount and date
+- [x] Progress bars and "save $X a month to finish on time"
+- [x] Transfers to the savings account count toward a chosen goal
+- [x] "Behind schedule" warning
+
+### Phase 6 — Dashboard & automation
+- [x] Money left this month on Home, plus what's left if you reach your goal
+- [x] Home shows weekly goal, needs-attention alerts, hours, spending, bills due, total debt, savings and upcoming bills
+- [x] Job earnings count as income in budgets and money left
+- [x] Automatic new month: budgets, bills and goals carry over; every page can look back at past months
+- [x] Monthly summary with comparison to last month (Money › Budget)
+- [x] Notes page, plus notes on bills, debts, accounts, transactions and time entries gathered in one place
+
+### Phase 7 — Polish
+- [x] Phone layout checked on every page
+- [x] Calculations tested (earnings, goals, balances, budgets, payoff math)
+- [x] Private starter setup file with your names (no amounts, kept off GitHub) and Settings → Import setup file
+- [x] Older saved data upgrades automatically without losing anything

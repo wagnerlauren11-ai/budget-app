@@ -1,9 +1,13 @@
-import { formatDate, toast, download, escapeHtml } from '../utils.js';
+import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
+import { openDialog } from '../dialog.js';
+import { mergeSetup } from '../setup.js';
 
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'MXN'];
+const DAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 0, 4 + i).toLocaleDateString(undefined, { weekday: 'long' }));
 
 export function renderSettings(main, store) {
   const s = store.state.settings;
+  const sources = store.state.incomeSources;
   const lastBackup = s.lastBackupAt;
 
   main.innerHTML = `
@@ -19,8 +23,13 @@ export function renderSettings(main, store) {
         </label>
         <label class="field">Week starts on
           <select id="set-week">
-            <option value="0" ${s.weekStart === 0 ? 'selected' : ''}>Sunday</option>
-            <option value="1" ${s.weekStart === 1 ? 'selected' : ''}>Monday</option>
+            ${[6, 0, 1].map((d) => `<option value="${d}" ${s.weekStart === d ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}
+          </select>
+        </label>
+        <label class="field">Transfer reminder day
+          <select id="set-transfer">
+            <option value="" ${s.transferDay == null ? 'selected' : ''}>No reminder</option>
+            ${DAYS.map((d, i) => `<option value="${i}" ${s.transferDay === i ? 'selected' : ''}>${d}</option>`).join('')}
           </select>
         </label>
         <label class="field">Appearance
@@ -31,6 +40,20 @@ export function renderSettings(main, store) {
           </select>
         </label>
       </div>
+      <p class="muted small">The week start is used for weekly goals and reports. On the reminder day, Home reminds you to move money out of your work account.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Income sources</h2>
+        <button class="btn secondary" type="button" data-action="add-source">Add</button>
+      </div>
+      ${sources.map((x) => `
+        <button type="button" class="entry-row" data-action="edit-source" data-id="${x.id}">
+          <span class="entry-main"><span class="entry-title">${escapeHtml(x.name)}</span></span>
+          <span aria-hidden="true">&#8250;</span>
+        </button>`).join('')}
+      <p class="muted small">Used to label money coming in. Time-tracked earnings are grouped by project.</p>
     </section>
 
     <section class="card">
@@ -41,6 +64,15 @@ export function renderSettings(main, store) {
         <button class="btn" id="btn-export" type="button">Download backup</button>
         <label class="btn secondary" for="file-import">Restore from backup</label>
         <input class="visually-hidden" type="file" id="file-import" accept="application/json,.json">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Import setup file</h2>
+      <p class="muted">Adds accounts, cards, projects, bills, subscriptions, debts and goals from a setup file. Nothing you already have is changed or removed, and items with the same name are skipped.</p>
+      <div class="btn-row">
+        <label class="btn secondary" for="file-setup">Import setup file</label>
+        <input class="visually-hidden" type="file" id="file-setup" accept="application/json,.json">
       </div>
     </section>
 
@@ -57,7 +89,15 @@ export function renderSettings(main, store) {
 
   main.querySelector('#set-currency').addEventListener('change', (e) => setSetting('currency', e.target.value));
   main.querySelector('#set-week').addEventListener('change', (e) => setSetting('weekStart', Number(e.target.value)));
+  main.querySelector('#set-transfer').addEventListener('change', (e) => setSetting('transferDay', e.target.value === '' ? null : Number(e.target.value)));
   main.querySelector('#set-theme').addEventListener('change', (e) => setSetting('theme', e.target.value));
+
+  main.onclick = (ev) => {
+    const btn = ev.target.closest('[data-action]');
+    if (!btn || !main.contains(btn)) return;
+    if (btn.dataset.action === 'add-source') sourceDialog(store);
+    if (btn.dataset.action === 'edit-source') sourceDialog(store, store.state.incomeSources.find((x) => x.id === btn.dataset.id));
+  };
 
   main.querySelector('#btn-export').addEventListener('click', () => {
     const stamp = new Date().toISOString().slice(0, 10);
@@ -79,9 +119,46 @@ export function renderSettings(main, store) {
     }
   });
 
+  main.querySelector('#file-setup').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const added = mergeSetup(store, JSON.parse(await file.text()));
+      toast(added ? `Added ${added} item${added === 1 ? '' : 's'} from the setup file` : 'Everything in the setup file is already here');
+    } catch (err) {
+      toast(err instanceof SyntaxError ? 'That file could not be read.' : err.message);
+    }
+  });
+
   main.querySelector('#btn-reset').addEventListener('click', () => {
     if (!confirm('Erase all data in this app on this device? This cannot be undone.')) return;
     store.reset();
     toast('All data erased');
+  });
+}
+
+function sourceDialog(store, src) {
+  const s = store.state;
+  const used = src && s.transactions.some((t) => t.source === src.id);
+  openDialog({
+    title: src ? 'Edit income source' : 'New income source',
+    extraButtons: src && !used && s.incomeSources.length > 1 ? '<button type="button" class="btn danger" data-delete>Delete</button>' : '',
+    body: `<label class="field">Name<input name="name" required maxlength="40" value="${escapeHtml(src?.name || '')}"></label>
+      ${used ? '<p class="muted small">This source has income recorded, so it can be renamed but not deleted.</p>' : ''}`,
+    onOpen(form, close) {
+      form.querySelector('[data-delete]')?.addEventListener('click', () => {
+        close();
+        store.update((st) => { st.incomeSources = st.incomeSources.filter((x) => x.id !== src.id); });
+      });
+    },
+    onSubmit(form) {
+      const name = form.elements.name.value.trim();
+      if (!name) return 'Enter a name.';
+      if (s.incomeSources.some((x) => x.id !== src?.id && x.name.toLowerCase() === name.toLowerCase())) return 'That source already exists.';
+      if (src) store.patch('incomeSources', src.id, { name });
+      else store.add('incomeSources', { id: uid(), name });
+      return undefined;
+    },
   });
 }

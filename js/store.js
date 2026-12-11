@@ -3,56 +3,90 @@
 // re-renders whatever is on screen.
 
 const KEY = 'budget-app-data';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
+// Spending categories. "auto" ones fill in from their own sections.
 export const DEFAULT_CATEGORIES = [
-  'Groceries', 'Dining', 'Gas', 'Transportation', 'Rent/Mortgage', 'Utilities',
-  'Phone/Internet', 'Insurance', 'Subscriptions', 'Shopping', 'Health',
-  'Entertainment', 'Personal care', 'Gifts', 'Fees', 'Debt payment',
-  'Paycheck', 'Freelance income', 'Refund', 'Other',
+  { id: 'groceries', name: 'Groceries' },
+  { id: 'personal', name: 'Personal' },
+  { id: 'food-out', name: 'Food out' },
+  { id: 'activities', name: 'Activities' },
+  { id: 'gas', name: 'Gas' },
+  { id: 'work-supplies', name: 'Work supplies' },
+  { id: 'other', name: 'Other' },
+  { id: 'bills', name: 'Bills', auto: 'bills' },
+  { id: 'subscriptions', name: 'Subscriptions', auto: 'subscriptions' },
+  { id: 'debt', name: 'Debt payments', auto: 'debt' },
+  { id: 'savings', name: 'Savings', auto: 'savings' },
 ];
 
 /*
-  Data model (filled in by later phases):
+  Data model
 
-  projects:     { id, name, rate, color, archived, createdAt }
-  timeEntries:  { id, projectId, start, end, note }            // ISO timestamps
-  activeTimer:  { projectId, start, pausedMs, pausedAt } | null
-  accounts:     { id, name, type: 'checking'|'savings'|'credit', last4,
-                  startingBalance, creditLimit, apr, minPayment, statementDay, dueDay, archived }
-  transactions: { id, date, type: 'expense'|'deposit'|'transfer', amount,
-                  accountId, toAccountId, category, payee, note, billId, billMonth, debtId }
-  bills:        { id, name, amount, dueDay, accountId, category, autopay, active }
-  debts:        { id, name, kind: 'collection'|'auto'|'tax'|'medical'|'personal'|'student'|'other',
-                  startingBalance, apr, minPayment, dueDay, notes, archived }
+  projects:      { id, name, rate, colorSlot, countsTowardGoal, payAccountId, payFrom, archived, createdAt }
+  timeEntries:   { id, projectId, start, end, breakMs, rate, hoursOnly, note }   // ISO timestamps
+  activeTimer:   { projectId, start, pausedMs, pausedAt } | null
+  monthlyGoals:  { 'YYYY-MM': amount }   // carries forward to later months until changed
+  accounts:      { id, name, type: 'checking'|'savings'|'work'|'credit', last4, startingBalance,
+                   creditLimit, apr, minPayment, dueDay, note, archived, createdAt }
+  transactions:  { id, date: 'YYYY-MM-DD', type: 'expense'|'income'|'transfer', amount,
+                   accountId, toAccountId, category, source, payee, note,
+                   recurringId, dueDate, debtId, goalId, auto }
+  categories:    { id, name, auto?, archived? }
+  budgetHistory: { categoryId: [{ from: 'YYYY-MM', amount }] }
+  incomeSources: { id, name }
+  recurring:     { id, kind: 'bill'|'subscription'|'income', name, amount,
+                   frequency: 'monthly'|'weekly'|'biweekly'|'yearly', dueDay, weekday, month, anchorDate,
+                   accountId, source, debtId, autopay, autopayFrom, active, note, createdAt }
+  debts:         { id, name, kind: 'loan'|'medical'|'collection'|'tax'|'personal'|'other', startingBalance,
+                   apr, minPayment, dueDay, agency, paymentPlan, note, archived, createdAt }
+  savingsGoals:  { id, name, target, targetDate, accountId, startingSaved, createdAt }
+  notes:         { id, regarding, text, createdAt, updatedAt }
 */
 function defaultState() {
   return {
     version: SCHEMA_VERSION,
     settings: {
       currency: 'USD',
-      weekStart: 1,          // 0 = Sunday, 1 = Monday
+      weekStart: 6,          // 0 = Sunday, 1 = Monday, 6 = Saturday
+      transferDay: 5,        // weekday to remind about moving work earnings (5 = Friday), null = off
       theme: 'system',       // 'system' | 'light' | 'dark'
       lastBackupAt: null,
+      debtBudget: null,      // monthly amount for the payoff plan (null = minimums)
+      payoffStrategy: 'avalanche',
     },
     projects: [],
     timeEntries: [],
     activeTimer: null,
+    monthlyGoals: {},
     accounts: [],
     transactions: [],
-    categories: [...DEFAULT_CATEGORIES],
-    bills: [],
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    budgetHistory: {},
+    incomeSources: [{ id: 'other', name: 'Other' }],
+    recurring: [],
     debts: [],
+    savingsGoals: [],
+    notes: [],
   };
 }
+
+const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
+  'recurring', 'debts', 'savingsGoals', 'notes'];
+const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.
 function migrate(data) {
   const base = defaultState();
   const out = { ...base, ...data, settings: { ...base.settings, ...(data.settings || {}) } };
-  for (const key of ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'bills', 'debts']) {
-    if (!Array.isArray(out[key])) out[key] = base[key];
-  }
+  for (const key of ARRAYS) if (!Array.isArray(out[key])) out[key] = base[key];
+  for (const key of OBJECTS) if (!out[key] || typeof out[key] !== 'object' || Array.isArray(out[key])) out[key] = base[key];
+  // v1 stored categories as plain names and never used them.
+  if (out.categories.some((c) => typeof c === 'string')) out.categories = base.categories;
+  for (const c of base.categories) if (!out.categories.some((x) => x.id === c.id) && c.auto) out.categories.push({ ...c });
+  // v1 transactions used 'deposit'.
+  for (const t of out.transactions) if (t.type === 'deposit') t.type = 'income';
+  delete out.bills;
   out.version = SCHEMA_VERSION;
   return out;
 }
@@ -68,6 +102,11 @@ function load() {
 }
 
 let state = load();
+// Save upgraded data right away so older saved versions are converted once.
+try {
+  const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (raw && raw.version !== SCHEMA_VERSION) localStorage.setItem(KEY, JSON.stringify(state));
+} catch { /* ignore */ }
 const listeners = new Set();
 let onSaveError = () => {};
 

@@ -1,0 +1,144 @@
+// One form for every money movement: expenses, income, transfers, bill payments, debt payments.
+import { uid, escapeHtml, money, toast } from './utils.js';
+import { openDialog } from './dialog.js';
+import { options } from './ui.js';
+import { today, balance, ACCOUNT_TYPES } from './finance.js';
+
+const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
+
+export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
+  const s = store.state;
+  const v = { type: 'expense', date: today(), ...preset, ...(tx || {}) };
+  const accounts = s.accounts.filter((a) => !a.archived || a.id === v.accountId || a.id === v.toAccountId);
+  const accountOpts = accounts.map((a) => ({ id: a.id, name: `${a.name}${a.last4 ? ` ••${a.last4}` : ''} · ${a.type === 'credit' ? `${money(balance(s, a))} used` : money(balance(s, a))}` }));
+  const cats = s.categories.filter((c) => !c.archived || c.id === v.category);
+  const debts = s.debts.filter((d) => !d.archived || d.id === v.debtId);
+  const goals = s.savingsGoals;
+  const payees = [...new Set(s.transactions.map((t) => t.payee).filter(Boolean))].slice(-200);
+  const lastAccount = s.transactions.length ? s.transactions[s.transactions.length - 1].accountId : '';
+  if (!tx && !preset.accountId) v.accountId = accounts.some((a) => a.id === lastAccount) ? lastAccount : (accounts.find((a) => a.type === 'checking')?.id || '');
+
+  openDialog({
+    title: title || (tx ? 'Edit transaction' : 'Add transaction'),
+    submitLabel: tx ? 'Save' : 'Add',
+    extraButtons: tx ? '<button type="button" class="btn danger" data-delete>Delete</button>' : '',
+    body: `
+      <div class="segmented full" role="radiogroup" aria-label="Type">
+        ${TYPES.map(([id, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${id}" ${v.type === id ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+      </div>
+      <label class="field">Amount
+        <input class="amount-input" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required value="${v.amount ?? ''}" placeholder="0.00">
+      </label>
+      <label class="field" data-show="expense income">Description
+        <input name="payee" list="payee-list" maxlength="80" autocomplete="off" value="${escapeHtml(v.payee || '')}" placeholder="Store, person or what it was for">
+        <datalist id="payee-list">${payees.map((p) => `<option value="${escapeHtml(p)}">`).join('')}</datalist>
+      </label>
+      <label class="field"><span data-label-from>Account</span>
+        <select name="accountId">${options(accountOpts, v.accountId || '', { empty: accounts.length ? 'No account' : 'No accounts yet — add them under Money › Accounts' })}</select>
+      </label>
+      <label class="field" data-show="transfer">To account
+        <select name="toAccountId">${options(accountOpts, v.toAccountId || '', { empty: 'Choose account' })}</select>
+      </label>
+      ${goals.length ? `
+      <label class="field" data-show="transfer" data-goal>Toward savings goal
+        <select name="goalId">${options(goals, v.goalId || '', { empty: 'None' })}</select>
+      </label>` : ''}
+      <label class="field" data-show="expense">Category
+        <select name="category">${options(cats, v.category || 'other')}</select>
+      </label>
+      ${debts.length ? `
+      <label class="field" data-show="expense" data-debt>Paying off debt
+        <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}</select>
+      </label>` : ''}
+      <label class="field" data-show="income">Income source
+        <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}</select>
+      </label>
+      <label class="field">Date
+        <input name="date" type="date" required value="${escapeHtml(v.date)}">
+      </label>
+      <label class="field">Note
+        <input name="note" maxlength="200" value="${escapeHtml(v.note || '')}" placeholder="Optional">
+      </label>`,
+    onOpen(form, close) {
+      const el = form.elements;
+      let touched = { category: !!tx || !!preset.category, accountId: !!tx || !!preset.accountId };
+      el.category?.addEventListener('change', () => { touched.category = true; });
+      el.accountId.addEventListener('change', () => { touched.accountId = true; });
+
+      const sync = () => {
+        const type = el.type.value;
+        form.querySelectorAll('[data-show]').forEach((n) => { n.hidden = !n.dataset.show.split(' ').includes(type); });
+        form.querySelector('[data-label-from]').textContent = type === 'transfer' ? 'From account' : type === 'income' ? 'Into account' : 'Paid with';
+        const debtRow = form.querySelector('[data-debt]');
+        if (debtRow) debtRow.hidden = type !== 'expense' || !(el.category.value === 'debt' || el.category.value === 'bills' || el.debtId.value);
+        const goalRow = form.querySelector('[data-goal]');
+        if (goalRow && type === 'transfer') {
+          const to = s.accounts.find((a) => a.id === el.toAccountId.value);
+          const from = s.accounts.find((a) => a.id === el.accountId.value);
+          goalRow.hidden = !(to?.type === 'savings' || from?.type === 'savings');
+        }
+      };
+      form.querySelectorAll('input[name="type"]').forEach((r) => r.addEventListener('change', sync));
+      el.category?.addEventListener('change', sync);
+      el.toAccountId.addEventListener('change', sync);
+      el.accountId.addEventListener('change', sync);
+      sync();
+
+      // Remember category and account for repeat descriptions.
+      el.payee.addEventListener('change', () => {
+        const name = el.payee.value.trim().toLowerCase();
+        if (!name) return;
+        const prev = [...s.transactions].reverse().find((t) => t.payee?.toLowerCase() === name && t.type === el.type.value);
+        if (!prev) return;
+        if (!touched.category && prev.category && el.category) el.category.value = prev.category;
+        if (!touched.accountId && prev.accountId && accounts.some((a) => a.id === prev.accountId)) el.accountId.value = prev.accountId;
+        if (prev.type === 'income' && prev.source) el.source.value = prev.source;
+        sync();
+      });
+
+      form.querySelector('[data-delete]')?.addEventListener('click', () => {
+        if (!confirm(tx.recurringId ? 'Delete this payment? The bill will show as unpaid again.' : 'Delete this transaction?')) return;
+        close();
+        store.remove('transactions', tx.id);
+        toast('Transaction deleted');
+      });
+      if (!tx) setTimeout(() => el.amount.focus(), 50);
+    },
+    onSubmit(form) {
+      const el = form.elements;
+      const type = el.type.value;
+      const amount = Math.round(parseFloat(el.amount.value) * 100) / 100;
+      if (!(amount > 0)) return 'Enter an amount greater than 0.';
+      if (!el.date.value) return 'Choose a date.';
+      const data = {
+        type,
+        amount,
+        date: el.date.value,
+        accountId: el.accountId.value || null,
+        payee: type === 'transfer' ? '' : el.payee.value.trim(),
+        note: el.note.value.trim(),
+        category: type === 'expense' ? el.category.value : null,
+        source: type === 'income' ? el.source.value : null,
+        toAccountId: type === 'transfer' ? el.toAccountId.value || null : null,
+        debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
+        goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
+        recurringId: v.recurringId || null,
+        dueDate: v.dueDate || null,
+      };
+      if (type === 'transfer') {
+        if (!data.accountId || !data.toAccountId) return 'Choose both accounts for a transfer.';
+        if (data.accountId === data.toAccountId) return 'Choose two different accounts.';
+      }
+      if (tx) {
+        store.patch('transactions', tx.id, data);
+        toast('Saved');
+      } else {
+        store.add('transactions', { id: uid(), ...data, createdAt: new Date().toISOString() });
+        toast(`${type === 'expense' ? 'Expense' : type === 'income' ? 'Income' : 'Transfer'} of ${money(amount)} added`);
+      }
+      return undefined;
+    },
+  });
+}
+
+export { ACCOUNT_TYPES };

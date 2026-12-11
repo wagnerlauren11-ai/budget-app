@@ -1,19 +1,45 @@
 import { formatDate, daysSince, money, escapeHtml } from '../utils.js';
-import { periodRange, clockTime } from '../dates.js';
+import { periodRange, clockTime, addDays, startOfDay, dayKey } from '../dates.js';
 import { totals, fmtHours } from '../timecalc.js';
+import { progress, statusChip } from '../ui.js';
+import { openTransactionDialog } from '../txdialog.js';
+import {
+  monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
+  goalStatus, parseDate,
+} from '../finance.js';
+import { inRange } from '../dates.js';
+import { payOccurrence } from './bills.js';
+
+const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
 
 export function renderDashboard(main, store) {
   const s = store.state;
-  const lastBackup = s.settings.lastBackupAt;
-  const hasData = s.projects.length || s.timeEntries.length || s.accounts.length
-    || s.transactions.length || s.bills.length || s.debts.length;
-  const needsBackup = hasData && daysSince(lastBackup) > 7;
-
   const now = new Date();
-  const week = totals(s.timeEntries, periodRange('week', now, s.settings.weekStart));
-  const month = totals(s.timeEntries, periodRange('month', now, s.settings.weekStart));
+  const mKey = monthKey(now);
+  const lastBackup = s.settings.lastBackupAt;
+  const hasData = s.projects.length || s.timeEntries.length || s.accounts.length || s.transactions.length || s.recurring.length || s.debts.length;
+  const needsBackup = hasData && daysSince(lastBackup) > 7;
   const timer = s.activeTimer;
   const timerProject = timer && s.projects.find((p) => p.id === timer.projectId);
+
+  const ml = moneyLeft(s, mKey);
+  const plan = goalPlan(s, mKey);
+  const week = totals(s.timeEntries, periodRange('week', now, s.settings.weekStart));
+  const range = monthRange(mKey);
+  const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? t.amount : 0), 0);
+  const debt = totalDebt(s);
+  const due = schedule(s, { start: addDays(startOfDay(now), -60), end: addDays(startOfDay(now), 8) }, ['bill', 'subscription'])
+    .filter((o) => !o.paid);
+  const dueSoonTotal = due.reduce((a, o) => a + (Number(o.item.amount) || 0), 0);
+  const overdue = due.filter((o) => o.status === 'overdue');
+  const budgetAlerts = budgetRows(s, mKey).filter((r) => !r.cat.auto && r.budget > 0 && r.spent / r.budget >= 0.9);
+  const work = workAccounts(s).filter((w) => w.balance > 0.005);
+  const transferDay = s.settings.transferDay;
+  const isTransferDay = transferDay != null && now.getDay() === Number(transferDay);
+  const goals = s.savingsGoals.map((g) => goalStatus(s, g));
+  const saved = goals.reduce((a, g) => a + g.saved, 0);
+  const target = goals.reduce((a, g) => a + g.target, 0);
+  const w = plan.current;
 
   const today = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
@@ -41,26 +67,101 @@ export function renderDashboard(main, store) {
         <span class="btn secondary">Open</span>
       </a>` : ''}
 
+    ${work.map((x) => `
+      <section class="card notice ${isTransferDay ? 'transfer-day' : 'quiet'}">
+        <div>
+          <strong>${isTransferDay ? 'Transfer day: move your earnings' : `Waiting in ${escapeHtml(x.account.name)}`}</strong>
+          <p class="muted">${money(x.balance)} in ${escapeHtml(x.account.name)}${transferDay != null && !isTransferDay ? ` · transfer on ${WEEKDAY(Number(transferDay))}` : ''}</p>
+        </div>
+        <button class="btn${isTransferDay ? '' : ' secondary'}" type="button" data-action="transfer-work" data-id="${x.account.id}">Transfer</button>
+      </section>`).join('')}
+
+    <a class="card hero link-card" href="#/money/budget">
+      <span class="stat-label">Money left this month</span>
+      <span class="hero-value${ml.left < 0 ? ' negative' : ''}">${ml.left < 0 ? '&minus;' : ''}${money(Math.abs(ml.left))}</span>
+      <span class="muted small">${money(ml.income)} income${ml.expected ? ` (incl. ${money(ml.expected)} still expected)` : ''} &minus; ${money(ml.planned)} planned for bills, budgets, debt &amp; savings</span>
+      ${ml.goalRemaining > 0 ? `<span class="small hero-goal">${ml.ifGoalMet < 0 ? '&minus;' : ''}${money(Math.abs(ml.ifGoalMet))} if you reach your monthly goal</span>` : ''}
+    </a>
+
+    ${plan.goal ? `
+      <a class="card link-card" href="#/time">
+        <div class="goal-month-row"><strong>Weekly goal</strong><span>${w ? `${money(w.earned)} / ${money(w.goal)}` : ''}</span></div>
+        ${w ? progress(w.goal ? w.earned / w.goal : 1, w.earned >= w.goal ? 'ok' : 'neutral', 'Weekly goal progress') : ''}
+        <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span>${plan.extra ? `<span>+ ${money(plan.extra)} extra</span>` : ''}</div>
+      </a>` : ''}
+
+    ${overdue.length || budgetAlerts.length ? `
+      <section class="card alerts" role="note">
+        <h2>Needs attention</h2>
+        <ul class="alert-list">
+          ${overdue.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> Overdue</span> ${escapeHtml(o.item.name)} · ${money(o.item.amount)} was due ${o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</li>`).join('')}
+          ${budgetAlerts.map((r) => `<li><span class="chip ${r.spent > r.budget ? 'over' : 'warn'}">${r.spent > r.budget ? '<span aria-hidden="true">!</span> Over budget' : 'Almost used'}</span> ${escapeHtml(r.cat.name)} · ${money(r.spent)} of ${money(r.budget)}</li>`).join('')}
+        </ul>
+      </section>` : ''}
+
     <div class="stat-grid">
       <a class="card stat" href="#/time">
         <span class="stat-label">Hours this week</span>
         <span class="stat-value">${fmtHours(week.hours)}</span>
         <span class="muted small">${money(week.earned)} earned</span>
       </a>
-      <a class="card stat" href="#/time">
-        <span class="stat-label">Earned this month</span>
-        <span class="stat-value">${money(month.earned)}</span>
-        <span class="muted small">${fmtHours(month.hours)} worked</span>
+      <a class="card stat" href="#/money">
+        <span class="stat-label">Spent this month</span>
+        <span class="stat-value">${money(spent)}</span>
+        <span class="muted small">Expenses</span>
       </a>
-      <a class="card stat" href="#/money"><span class="stat-label">Spent this month</span><span class="stat-value muted">—</span></a>
-      <a class="card stat" href="#/bills"><span class="stat-label">Bills due soon</span><span class="stat-value muted">—</span></a>
-      <a class="card stat" href="#/debt"><span class="stat-label">Total debt</span><span class="stat-value muted">—</span></a>
+      <a class="card stat" href="#/bills">
+        <span class="stat-label">Bills due in 7 days</span>
+        <span class="stat-value">${money(dueSoonTotal)}</span>
+        <span class="muted small">${due.length} unpaid${overdue.length ? ` · ${overdue.length} overdue` : ''}</span>
+      </a>
+      <a class="card stat" href="#/debt">
+        <span class="stat-label">Total debt</span>
+        <span class="stat-value">${money(debt.total)}</span>
+        <span class="muted small">${money(debt.cards)} on cards</span>
+      </a>
+      <a class="card stat" href="#/money/savings">
+        <span class="stat-label">Savings goals</span>
+        <span class="stat-value">${money(saved)}</span>
+        <span class="muted small">${target ? `of ${money(target)}` : 'No goals yet'}</span>
+      </a>
     </div>
 
-    ${s.projects.length ? '' : `
+    ${due.length ? `
+      <section class="card">
+        <div class="card-head"><h2>Coming up</h2><a class="btn-link" href="#/bills">All bills</a></div>
+        ${due.slice(0, 6).map((o) => `
+          <button type="button" class="entry-row" data-action="pay" data-id="${o.item.id}" data-date="${dayKey(o.date)}">
+            <span class="date-badge" aria-hidden="true"><strong>${o.date.getDate()}</strong><span>${o.date.toLocaleDateString(undefined, { weekday: 'short' })}</span></span>
+            <span class="entry-main"><span class="entry-title">${escapeHtml(o.item.name)}</span><span class="entry-sub muted">Tap to mark paid</span></span>
+            <span class="entry-nums"><span>${money(o.item.amount)}</span>${statusChip(o.status)}</span>
+          </button>`).join('')}
+      </section>` : ''}
+
+    ${hasData ? '' : `
       <section class="card empty">
         <p class="eyebrow">Getting started</p>
-        <p>Go to <a href="#/time">Time</a> to add your projects and pay rates, then start the stopwatch.</p>
+        <ol class="steps">
+          <li>Add your accounts and credit cards under <a href="#/money/accounts">Money › Accounts</a>.</li>
+          <li>Add your projects and pay rates under <a href="#/time">Time</a>, and set a monthly goal.</li>
+          <li>Add bills, subscriptions and scheduled income under <a href="#/bills">Bills</a>.</li>
+          <li>Add loans, medical bills and other debts under <a href="#/debt">Debt</a>.</li>
+          <li>Set spending budgets under <a href="#/money/budget">Money › Budget</a>.</li>
+        </ol>
+        <p class="muted small">Have a setup file? Go to <a href="#/settings">Settings</a> › Import setup file.</p>
       </section>`}
   `;
+
+  main.onclick = (ev) => {
+    const btn = ev.target.closest('[data-action]');
+    if (!btn || !main.contains(btn)) return;
+    const st = store.state;
+    if (btn.dataset.action === 'transfer-work') {
+      const from = st.accounts.find((a) => a.id === btn.dataset.id);
+      const to = st.accounts.find((a) => a.type === 'checking' && !a.archived);
+      const amount = work.find((x) => x.account.id === from.id)?.balance;
+      openTransactionDialog(store, { title: `Transfer from ${from.name}`, preset: { type: 'transfer', accountId: from.id, toAccountId: to?.id, amount } });
+    }
+    if (btn.dataset.action === 'pay') payOccurrence(store, st.recurring.find((r) => r.id === btn.dataset.id), btn.dataset.date);
+  };
 }

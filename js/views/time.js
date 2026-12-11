@@ -5,6 +5,8 @@ import {
   entryHours, entryEarnings, timerElapsedMs, totals, projectColor, nextColorSlot, fmtHours,
 } from '../timecalc.js';
 import { barChart, legend, tipRow } from '../charts.js';
+import { goalPlan, monthKey, monthLabel, ACCOUNT_TYPES } from '../finance.js';
+import { progress, options } from '../ui.js';
 
 // View state that doesn't need saving.
 const ui = { period: 'week', anchor: new Date(), project: 'all', metric: 'hours' };
@@ -26,6 +28,7 @@ export function renderTime(main, store) {
       ${s.projects.length ? '<button class="btn secondary" type="button" data-action="add-entry">Add time</button>' : ''}
     </header>
     ${timerCard(s, byId)}
+    ${s.projects.length ? goalCard(s) : ''}
     ${s.timeEntries.length ? summaryTiles(s) : ''}
     ${s.timeEntries.length ? report(s, byId, range, inPeriod) : ''}
     ${projectsCard(s)}
@@ -100,6 +103,97 @@ function startTicker(main, s, byId) {
   };
   tick();
   if (!t.pausedAt) ticker = setInterval(tick, 1000);
+}
+
+// ---------- Monthly earnings goal ----------
+const fmtRange = (w) => {
+  const last = D.addDays(w.end, -1);
+  const a = w.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return w.days === 1 ? a : `${a} – ${last.toLocaleDateString(undefined, { day: 'numeric' })}`;
+};
+
+function goalCard(s) {
+  const mKey = monthKey(new Date());
+  const plan = goalPlan(s, mKey);
+  const hasGoalProjects = s.projects.some((p) => !p.archived && p.countsTowardGoal !== false);
+  if (!hasGoalProjects) {
+    return `
+      <section class="card">
+        <h2>Monthly goal</h2>
+        <p class="muted">Mark a project as counting toward your goal (edit it under Projects) to use a monthly earnings goal.</p>
+      </section>`;
+  }
+  if (!plan.goal) {
+    return `
+      <section class="card">
+        <h2>Monthly goal</h2>
+        <p class="muted">Set how much you want to earn this month. The app turns it into a weekly goal and adjusts it each week.</p>
+        <div class="btn-row"><button class="btn" type="button" data-action="set-goal">Set monthly goal</button></div>
+      </section>`;
+  }
+  const w = plan.current;
+  const weekLeft = w ? Math.max(0, w.goal - w.earned) : 0;
+  const weekPct = w && w.goal ? w.earned / w.goal : w ? 1 : 0;
+  const monthPct = plan.goal ? plan.earned / plan.goal : 0;
+  const lastWeekDay = w ? D.addDays(w.end, -1).toLocaleDateString(undefined, { weekday: 'long' }) : '';
+  return `
+    <section class="card goal-card">
+      <div class="card-head">
+        <div>
+          <h2>Weekly goal</h2>
+          <p class="muted small">${w ? `${fmtRange(w)} · ends ${lastWeekDay}` : monthLabel(mKey)}</p>
+        </div>
+        <button class="btn secondary" type="button" data-action="set-goal">Edit goal</button>
+      </div>
+      ${w ? `
+        <div class="goal-figures">
+          <span class="goal-big">${money(w.earned)}</span>
+          <span class="muted">of ${money(w.goal)}</span>
+        </div>
+        ${progress(weekPct, weekPct >= 1 ? 'ok' : 'neutral', 'Weekly goal progress')}
+        <p class="small goal-note">${weekPct >= 1 ? '<strong>&#10003; Weekly goal reached.</strong> Anything more lowers next week\'s goal.' : `<strong>${money(weekLeft)}</strong> to go this week`}</p>` : ''}
+      <div class="goal-month">
+        <div class="goal-month-row"><span>${monthLabel(mKey, { month: 'long' })} goal</span><strong>${money(plan.earned)} / ${money(plan.goal)}</strong></div>
+        ${progress(monthPct, monthPct >= 1 ? 'ok' : 'neutral', 'Monthly goal progress')}
+        <div class="goal-month-row muted small"><span>${money(plan.remaining)} left</span>${plan.extra ? `<span>+ ${money(plan.extra)} extra money</span>` : ''}</div>
+      </div>
+      <details class="goal-weeks">
+        <summary>Week by week</summary>
+        <table class="table">
+          <thead><tr><th scope="col">Week</th><th scope="col" class="num">Goal</th><th scope="col" class="num">Earned</th></tr></thead>
+          <tbody>
+            ${plan.weeks.map((x) => `
+              <tr class="${x.status}">
+                <td>${fmtRange(x)}<span class="muted small block">${x.days} day${x.days === 1 ? '' : 's'}${x.status === 'current' ? ' · this week' : x.status === 'future' ? ' · estimate' : ''}</span></td>
+                <td class="num">${money(x.goal)}</td>
+                <td class="num">${x.status === 'future' ? '—' : money(x.earned)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+        <p class="muted small">Each week's goal is what's left of the month, split by the days remaining. When a week ends, the next goal is recalculated from what you actually earned.</p>
+      </details>
+    </section>`;
+}
+
+function goalDialog(store) {
+  const s = store.state;
+  const mKey = monthKey(new Date());
+  const current = s.monthlyGoals[mKey] ?? goalPlan(s, mKey).goal;
+  openDialog({
+    title: 'Monthly earnings goal',
+    body: `
+      <label class="field">Goal for ${monthLabel(mKey)}
+        <input name="goal" type="number" inputmode="decimal" min="0" step="0.01" value="${current || ''}" placeholder="0.00">
+      </label>
+      <p class="muted small">Counts earnings from projects marked "counts toward goal". Extra money (like babysitting) is shown separately. The goal carries over to next month until you change it.</p>`,
+    onSubmit(form) {
+      const goal = parseFloat(form.elements.goal.value);
+      if (!(goal >= 0)) return 'Enter a goal (0 or more).';
+      store.update((st) => { st.monthlyGoals[mKey] = goal; });
+      toast('Goal saved');
+      return undefined;
+    },
+  });
 }
 
 // ---------- Summary ----------
@@ -378,6 +472,12 @@ function projectDialog(store, p) {
       <label class="field">Pay rate per hour
         <input name="rate" type="number" inputmode="decimal" min="0" step="0.01" required value="${p ? p.rate : ''}" placeholder="0.00">
       </label>
+      <label class="check"><input type="checkbox" name="countsTowardGoal" ${p?.countsTowardGoal === false ? '' : 'checked'}> Counts toward my monthly goal</label>
+      <p class="muted small">Untick for extra money, like babysitting.</p>
+      <label class="field">Earnings are paid into
+        <select name="payAccountId">${options(s.accounts.filter((a) => !a.archived && a.type !== 'credit').map((a) => ({ id: a.id, name: `${a.name} (${ACCOUNT_TYPES[a.type]})` })), p?.payAccountId || '', { empty: 'Not tracked in an account' })}</select>
+      </label>
+      <p class="muted small">Choose your work account to have new earnings added to its balance automatically.</p>
       ${hasEntries ? `<label class="check"><input type="checkbox" name="applyPast"> Also change the rate on past entries for this project</label>
       <p class="muted small">Leave unchecked to keep past earnings at the rate they were recorded with.</p>` : ''}
       ${p && hasEntries ? '<p class="muted small">Projects with time recorded can be archived (hidden from the stopwatch) instead of deleted.</p>' : ''}`,
@@ -413,15 +513,18 @@ function projectDialog(store, p) {
       const dupe = s.projects.some((x) => x.id !== p?.id && x.name.toLowerCase() === name.toLowerCase());
       if (dupe) return 'You already have a project with that name.';
       const applyPast = form.elements.applyPast?.checked;
+      const countsTowardGoal = form.elements.countsTowardGoal.checked;
+      const payAccountId = form.elements.payAccountId.value || null;
+      const payFrom = payAccountId && payAccountId !== p?.payAccountId ? new Date().toISOString() : (p?.payFrom || null);
       if (p) {
         store.update((st) => {
-          Object.assign(st.projects.find((x) => x.id === p.id), { name, rate });
+          Object.assign(st.projects.find((x) => x.id === p.id), { name, rate, countsTowardGoal, payAccountId, payFrom });
           if (applyPast) st.timeEntries.forEach((e) => { if (e.projectId === p.id) e.rate = rate; });
         });
         toast('Project saved');
       } else {
         store.add('projects', {
-          id: uid(), name, rate, colorSlot: nextColorSlot(s.projects), archived: false, createdAt: new Date().toISOString(),
+          id: uid(), name, rate, colorSlot: nextColorSlot(s.projects), countsTowardGoal, payAccountId, payFrom, archived: false, createdAt: new Date().toISOString(),
         });
         toast('Project added');
       }
@@ -541,6 +644,7 @@ function bind(main, store, byId) {
 
     switch (btn.dataset.action) {
       case 'add-project': return projectDialog(store);
+      case 'set-goal': return goalDialog(store);
       case 'edit-project': return projectDialog(store, byId[btn.dataset.id]);
       case 'add-entry': return entryDialog(store);
       case 'edit-entry': return entryDialog(store, s.timeEntries.find((e) => e.id === btn.dataset.id));

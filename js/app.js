@@ -3,7 +3,12 @@ import { toast } from './utils.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderSettings } from './views/settings.js';
 import { renderTime } from './views/time.js';
-import { placeholder } from './views/placeholder.js';
+import { renderMoney } from './views/money.js';
+import { renderBills } from './views/bills.js';
+import { renderDebt } from './views/debt.js';
+import { renderMore } from './views/more.js';
+import { openTransactionDialog } from './txdialog.js';
+import { runAutopay } from './autopay.js';
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -11,37 +16,18 @@ const ICONS = {
   money: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
   bills: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
   debt: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
 
 const routes = [
   { path: 'dashboard', label: 'Home', icon: 'home', render: renderDashboard },
   { path: 'time', label: 'Time', icon: 'time', render: renderTime },
-  {
-    path: 'money', label: 'Money', icon: 'money',
-    render: placeholder('Accounts & transactions', 3, [
-      'Debit and credit cards with running balances',
-      'Quick expense and deposit entry',
-      'Spending charts by category and account',
-    ]),
-  },
-  {
-    path: 'bills', label: 'Bills', icon: 'bills',
-    render: placeholder('Monthly bills', 4, [
-      'Recurring bills with due dates',
-      'Calendar of what is due and what is paid',
-      'Marking a bill paid records the expense for you',
-    ]),
-  },
-  {
-    path: 'debt', label: 'Debt', icon: 'debt',
-    render: placeholder('Debt payoff', 5, [
-      'Credit cards plus collections, car, taxes and medical bills',
-      'Payoff plan that targets the highest interest rate first',
-      'Projected debt-free date and interest saved',
-    ]),
-  },
-  { path: 'settings', label: 'Settings', icon: 'settings', render: renderSettings },
+  { path: 'money', label: 'Money', icon: 'money', render: renderMoney },
+  { path: 'bills', label: 'Bills', icon: 'bills', render: renderBills },
+  { path: 'debt', label: 'Debt', icon: 'debt', render: renderDebt },
+  { path: 'more', label: 'More', icon: 'more', render: renderMore },
+  { path: 'settings', label: 'Settings', icon: 'settings', render: renderSettings, hidden: true, parent: 'more' },
 ];
 
 const nav = document.getElementById('nav');
@@ -52,35 +38,50 @@ function icon(name) {
 }
 
 function currentRoute() {
-  const path = location.hash.replace(/^#\/?/, '').split('?')[0];
-  return routes.find((r) => r.path === path) || routes[0];
+  const [path, sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  return { route: routes.find((r) => r.path === path) || routes[0], sub };
 }
 
 function renderNav(active) {
   nav.innerHTML = `
     <div class="nav-brand">${icon('money')}<span>Budget</span></div>
-    ${routes.map((r) => `
-      <a href="#/${r.path}" class="nav-link${r === active ? ' active' : ''}" ${r === active ? 'aria-current="page"' : ''}>
+    ${routes.filter((r) => !r.hidden).map((r) => {
+      const on = r === active || r.path === active.parent;
+      return `
+      <a href="#/${r.path}" class="nav-link${on ? ' active' : ''}" ${on ? 'aria-current="page"' : ''}>
         ${icon(r.icon)}<span>${r.label}</span>${r.path === 'time' && store.state.activeTimer ? '<span class="nav-dot" title="Stopwatch running"></span>' : ''}
-      </a>`).join('')}
+      </a>`;
+    }).join('')}
   `;
 }
 
 let lastPath = null;
 function render() {
-  const route = currentRoute();
+  const { route, sub } = currentRoute();
   renderNav(route);
   // Keep scroll position on data changes; reset it when switching sections.
-  const switching = route.path !== lastPath;
+  const key = `${route.path}/${sub || ''}`;
+  const switching = key !== lastPath;
   main.onclick = null;
   main.onchange = null;
-  route.render(main, store);
+  main.oninput = null;
+  main.onkeydown = null;
+  route.render(main, store, sub);
   if (switching) {
     window.scrollTo(0, 0);
     document.title = route.path === 'dashboard' ? 'Budget' : `${route.label} · Budget`;
-    lastPath = route.path;
+    lastPath = key;
   }
 }
+
+// Quick add: record an expense from any screen.
+const fab = document.createElement('button');
+fab.type = 'button';
+fab.className = 'fab';
+fab.setAttribute('aria-label', 'Add an expense');
+fab.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+fab.addEventListener('click', () => openTransactionDialog(store));
+document.body.appendChild(fab);
 
 function applyTheme() {
   const theme = store.state.settings.theme;
@@ -96,7 +97,13 @@ store.subscribe(() => {
 window.addEventListener('hashchange', render);
 
 applyTheme();
+runAutopay(store);
 render();
+
+// Catch autopay dates that pass while the app sits open or in the background.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') runAutopay(store);
+});
 
 // Ask the browser not to clear this app's data when space runs low.
 navigator.storage?.persist?.();

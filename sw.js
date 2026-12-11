@@ -1,7 +1,7 @@
 // Offline support. Network first, so updates you push to GitHub show up right away;
 // falls back to the saved copy when there is no connection.
 // Bump CACHE when adding new files so offline first-launch includes them.
-const CACHE = 'budget-v2';
+const CACHE = 'budget-v3';
 const ASSETS = [
   './',
   'index.html',
@@ -15,8 +15,16 @@ const ASSETS = [
   'js/dialog.js',
   'js/charts.js',
   'js/views/time.js',
+  'js/finance.js',
+  'js/ui.js',
+  'js/txdialog.js',
+  'js/autopay.js',
+  'js/setup.js',
+  'js/views/money.js',
+  'js/views/bills.js',
+  'js/views/debt.js',
+  'js/views/more.js',
   'js/views/dashboard.js',
-  'js/views/placeholder.js',
   'js/views/settings.js',
   'icons/icon.svg',
   'icons/icon-180.png',
