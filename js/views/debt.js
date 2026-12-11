@@ -7,6 +7,7 @@ import {
   balance, creditSummary, debtBalance, debtStartFor, debtPaid, totalDebt, allDebts, payoffPlan, DEBT_KINDS,
 } from '../finance.js';
 import { accountDialog, ordinal } from './money.js';
+import { registerFixer, askAboutBlanks } from '../attention.js';
 import { planCandidates, planDebts, monthlyForMonths, monthsUntil, planProgress, debtNames } from '../plans.js';
 
 export function renderDebt(main, store) {
@@ -425,16 +426,18 @@ function debtDialog(store, d) {
       };
       if (data.dueDay != null && !(data.dueDay >= 1 && data.dueDay <= 31)) return 'Due day should be between 1 and 31.';
       const current = Number(el.balance.value) || 0;
+      const debtId = d?.id || uid();
       store.update((st) => {
         let debt = d && st.debts.find((x) => x.id === d.id);
         if (!debt) {
-          debt = { id: uid(), archived: false, createdAt: new Date().toISOString() };
+          debt = { id: debtId, archived: false, createdAt: new Date().toISOString() };
           st.debts.push(debt);
         }
         Object.assign(debt, data);
         debt.startingBalance = debtStartFor(st, debt, current);
       });
       toast('Saved');
+      askAboutBlanks(store, 'debt', debtId);
       return undefined;
     },
   });
@@ -537,3 +540,5 @@ function bind(main, store) {
     }
   };
 }
+
+registerFixer('debt', debtDialog);

@@ -1,4 +1,5 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
+import { registerFixer, askAboutBlanks } from '../attention.js';
 import { openDialog } from '../dialog.js';
 import * as D from '../dates.js';
 import {
@@ -540,6 +541,7 @@ function projectDialog(store, p) {
       const countsTowardGoal = form.elements.countsTowardGoal.checked;
       const payAccountId = form.elements.payAccountId.value || null;
       const payFrom = payAccountId && payAccountId !== p?.payAccountId ? new Date().toISOString() : (p?.payFrom || null);
+      const projId = p?.id || uid();
       if (p) {
         store.update((st) => {
           Object.assign(st.projects.find((x) => x.id === p.id), { name, rate, countsTowardGoal, payAccountId, payFrom });
@@ -548,10 +550,11 @@ function projectDialog(store, p) {
         toast('Project saved');
       } else {
         store.add('projects', {
-          id: uid(), name, rate, colorSlot: nextColorSlot(s.projects), countsTowardGoal, payAccountId, payFrom, archived: false, createdAt: new Date().toISOString(),
+          id: projId, name, rate, colorSlot: nextColorSlot(s.projects), countsTowardGoal, payAccountId, payFrom, archived: false, createdAt: new Date().toISOString(),
         });
         toast('Project added');
       }
+      askAboutBlanks(store, 'project', projId);
       return undefined;
     },
   });
@@ -751,3 +754,5 @@ function bind(main, store, byId) {
     }
   };
 }
+
+registerFixer('project', projectDialog);

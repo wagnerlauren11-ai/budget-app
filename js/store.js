@@ -42,6 +42,7 @@ export const DEFAULT_CATEGORIES = [
                    apr, minPayment, dueDay, agency, paymentPlan, note, archived, createdAt }
   savingsGoals:  { id, name, target, targetDate, accountId, startingSaved, createdAt }
   notes:         { id, regarding, text, createdAt, updatedAt }
+  reminders:     { id, kind: 'account'|'debt'|'recurring'|'project'|'goal', itemId, fields: [], createdAt }
   debtPlans:     { id, name, debtIds: [], mode: 'monthly'|'date', monthly, targetDate: 'YYYY-MM', strategy, createdAt }
 */
 function defaultState() {
@@ -76,11 +77,12 @@ function defaultState() {
     savingsGoals: [],
     notes: [],
     debtPlans: [],
+    reminders: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
-  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans'];
+  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.

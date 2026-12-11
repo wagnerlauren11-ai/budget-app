@@ -1,0 +1,208 @@
+// "Needs attention" helpers:
+//  - which boxes are still empty on an item, and reminders to fill them in
+//  - opening the exact form and highlighting the boxes that need filling
+//  - "Has this payment been completed?" for bills and subscriptions
+import { openDialog, highlightNext } from './dialog.js';
+import { uid, money, escapeHtml, toast } from './utils.js';
+import { addDays, startOfDay, dayKey } from './dates.js';
+import { schedule, parseDate } from './finance.js';
+
+// ---------- Which boxes matter for each kind of item ----------
+// [field name in the form, label, test for "empty"]
+const blankNum = (v) => v === null || v === undefined || v === '' || Number.isNaN(Number(v));
+const notPositive = (v) => !(Number(v) > 0);
+
+const RULES = {
+  account: (a) => (a.type === 'credit' ? [
+    ['creditLimit', 'Total credit line', (x) => notPositive(x.creditLimit)],
+    ['apr', 'Interest rate', (x) => blankNum(x.apr)],
+    ['minPayment', 'Minimum payment', (x) => blankNum(x.minPayment)],
+    ['dueDay', 'Due day', (x) => blankNum(x.dueDay)],
+  ] : []),
+  debt: () => [
+    ['balance', 'Balance owed', (x) => notPositive(x.startingBalance)],
+    ['apr', 'Interest rate', (x) => blankNum(x.apr)],
+    ['minPayment', 'Minimum payment', (x) => blankNum(x.minPayment)],
+    ['dueDay', 'Due day', (x) => blankNum(x.dueDay)],
+  ],
+  recurring: (r) => [
+    ['amount', 'Amount', (x) => notPositive(x.amount)],
+    ['accountId', r.kind === 'income' ? 'Paid into' : 'Paid from', (x) => !x.accountId],
+  ],
+  project: () => [['rate', 'Pay rate', (x) => notPositive(x.rate)]],
+  goal: () => [
+    ['target', 'Target amount', (x) => notPositive(x.target)],
+    ['targetDate', 'Target date', (x) => !x.targetDate],
+  ],
+};
+
+const COLLECTION = { account: 'accounts', debt: 'debts', recurring: 'recurring', project: 'projects', goal: 'savingsGoals' };
+
+export const findItem = (s, kind, id) => s[COLLECTION[kind]]?.find((x) => x.id === id);
+
+export function missingFields(s, kind, item) {
+  if (!item) return [];
+  return RULES[kind](item).filter(([, , empty]) => empty(item)).map(([f]) => f);
+}
+export function fieldLabel(kind, item, field) {
+  return RULES[kind](item).find(([f]) => f === field)?.[1] || field;
+}
+
+// ---------- Opening the exact form ----------
+// Each page registers how to open its own edit form, so this file doesn't import the pages.
+const fixers = {};
+const ROUTES = { account: '#/money/accounts', debt: '#/debt', recurring: '#/bills', project: '#/time', goal: '#/money/savings' };
+export function registerFixer(kind, open) { fixers[kind] = open; }
+
+export function openFix(store, kind, id, fields = []) {
+  const item = findItem(store.state, kind, id);
+  if (!item || !fixers[kind]) return;
+  if (location.hash.split('?')[0] !== ROUTES[kind]) location.hash = ROUTES[kind];
+  highlightNext(fields);
+  fixers[kind](store, item);
+}
+
+// ---------- "Add a reminder or leave blank?" after saving ----------
+export function askAboutBlanks(store, kind, id) {
+  // Wait for the form that was just saved to close first.
+  setTimeout(() => {
+    const s = store.state;
+    const item = findItem(s, kind, id);
+    if (!item) return;
+    const missing = missingFields(s, kind, item);
+    const rem = (s.reminders || []).find((r) => r.kind === kind && r.itemId === id);
+    const known = new Set([...(item.blankOk || []), ...(rem?.fields || [])]);
+    const fresh = missing.filter((f) => !known.has(f));
+
+    // Keep an existing reminder in step with what's still empty.
+    if (rem) {
+      const still = rem.fields.filter((f) => missing.includes(f));
+      if (still.length !== rem.fields.length) {
+        store.update((st) => {
+          if (!still.length) st.reminders = st.reminders.filter((r) => r.id !== rem.id);
+          else st.reminders.find((r) => r.id === rem.id).fields = still;
+        });
+      }
+    }
+    if (!fresh.length) return;
+
+    const labels = fresh.map((f) => fieldLabel(kind, item, f));
+    let choice = 'blank';
+    openDialog({
+      title: 'Some boxes are empty',
+      submitLabel: 'Add reminder',
+      cancelLabel: 'Leave blank',
+      body: `
+        <p><strong>${escapeHtml(item.name)}</strong> is missing:</p>
+        <ul class="missing-list">${labels.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
+        <p class="muted small">Add a reminder and it will show under Needs attention on Home until you fill ${fresh.length === 1 ? 'it' : 'them'} in. Tapping the reminder takes you straight to the box.</p>`,
+      onSubmit() {
+        choice = 'remind';
+        store.update((st) => {
+          st.reminders = st.reminders || [];
+          const r = st.reminders.find((x) => x.kind === kind && x.itemId === id);
+          if (r) r.fields = [...new Set([...r.fields, ...fresh])];
+          else st.reminders.push({ id: uid(), kind, itemId: id, fields: fresh, createdAt: new Date().toISOString() });
+        });
+        toast('Reminder added to Home');
+        return undefined;
+      },
+      onClose(reason) {
+        if (choice !== 'blank' || reason !== 'cancel') return;
+        store.update((st) => {
+          const it = findItem(st, kind, id);
+          if (it) it.blankOk = [...new Set([...(it.blankOk || []), ...fresh])];
+        });
+      },
+    });
+  }, 50);
+}
+
+// Reminders that still have empty boxes, ready to show.
+export function activeReminders(s) {
+  return (s.reminders || []).map((r) => {
+    const item = findItem(s, r.kind, r.itemId);
+    if (!item || item.archived) return null;
+    const missing = missingFields(s, r.kind, item);
+    const fields = r.fields.filter((f) => missing.includes(f));
+    return fields.length ? { ...r, item, fields, labels: fields.map((f) => fieldLabel(r.kind, item, f)) } : null;
+  }).filter(Boolean);
+}
+
+// ---------- "Has this payment been completed?" ----------
+// Bills and subscriptions that were due today or earlier and aren't recorded as paid.
+export function duePayments(s) {
+  const today = startOfDay(new Date());
+  return schedule(s, { start: addDays(today, -60), end: addDays(today, 1) }, ['bill', 'subscription'])
+    .filter((o) => !o.paid && o.days <= 0);
+}
+export const markedNotPaid = (o) => (o.item.notPaid || []).includes(dayKey(o.date));
+
+export function askPaid(store, item, dateKey, { onDone } = {}) {
+  const date = parseDate(dateKey);
+  const due = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  let answered = false;
+  openDialog({
+    title: 'Has this payment been completed?',
+    submitLabel: 'Yes',
+    cancelLabel: null,
+    extraButtons: `
+      <button type="button" class="btn secondary" data-no>No</button>
+      <button type="button" class="btn secondary" data-update>Update details</button>`,
+    body: `
+      <div class="paid-q">
+        <span class="paid-name">${escapeHtml(item.name)}</span>
+        <span class="paid-amt">${money(item.amount)}</span>
+        <span class="muted small">Due ${due}${item.accountId ? ` · from ${escapeHtml(store.state.accounts.find((a) => a.id === item.accountId)?.name || '')}` : ''}</span>
+      </div>
+      <p class="muted small"><strong>Yes</strong> records the payment. <strong>No</strong> keeps it under Needs attention on Home. <strong>Update details</strong> opens the bill so you can change the amount, date or account.</p>`,
+    onOpen(form, close) {
+      form.querySelector('[data-no]').addEventListener('click', () => {
+        answered = true;
+        store.update((st) => {
+          const r = st.recurring.find((x) => x.id === item.id);
+          if (r) r.notPaid = [...new Set([...(r.notPaid || []), dateKey])];
+        });
+        toast(`${item.name} added to Needs attention`);
+        close();
+      });
+      form.querySelector('[data-update]').addEventListener('click', () => {
+        answered = true;
+        close();
+        location.hash = '#/bills';
+        setTimeout(() => fixers.recurring?.(store, store.state.recurring.find((x) => x.id === item.id)), 50);
+      });
+    },
+    onSubmit() {
+      answered = true;
+      if (!item.accountId || !(Number(item.amount) > 0)) {
+        // Need to know which account paid it: open the payment form instead.
+        setTimeout(() => fixers.pay?.(store, item, dateKey), 50);
+        return undefined;
+      }
+      store.update((st) => {
+        st.transactions.push({
+          id: uid(), type: 'expense', amount: Number(item.amount), date: dateKey, accountId: item.accountId,
+          category: item.kind === 'subscription' ? 'subscriptions' : 'bills', source: null, payee: item.name,
+          debtId: item.debtId || null, recurringId: item.id, dueDate: dateKey, note: '', toAccountId: null, goalId: null,
+          createdAt: new Date().toISOString(),
+        });
+        const r = st.recurring.find((x) => x.id === item.id);
+        if (r?.notPaid) r.notPaid = r.notPaid.filter((d) => d !== dateKey);
+      });
+      toast(`${item.name} payment of ${money(item.amount)} recorded`);
+      return undefined;
+    },
+    onClose() { onDone?.(answered); },
+  });
+}
+
+// Ask about each due, unrecorded bill once per app session, one at a time.
+const askedThisSession = new Set();
+export function promptDuePayments(store) {
+  if (document.querySelector('dialog[open]')) return;
+  const next = duePayments(store.state).find((o) => !o.item.autopay && !markedNotPaid(o) && !askedThisSession.has(`${o.item.id}|${dayKey(o.date)}`));
+  if (!next) return;
+  askedThisSession.add(`${next.item.id}|${dayKey(next.date)}`);
+  askPaid(store, next.item, dayKey(next.date), { onDone: (answered) => { if (answered) setTimeout(() => promptDuePayments(store), 400); } });
+}

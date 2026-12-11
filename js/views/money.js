@@ -3,6 +3,7 @@ import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
 import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
+import { registerFixer, askAboutBlanks } from '../attention.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
 import { inRange } from '../dates.js';
@@ -312,13 +313,16 @@ export function accountDialog(store, a, defaults = {}) {
           acc.startingBalance = startingBalanceFor(st, acc, current);
         });
         toast('Account saved');
+        askAboutBlanks(store, 'account', a.id);
       } else {
+        const newId = uid();
         store.update((st) => {
-          const acc = { id: uid(), ...data, archived: false, createdAt: new Date().toISOString(), startingBalance: 0 };
+          const acc = { id: newId, ...data, archived: false, createdAt: new Date().toISOString(), startingBalance: 0 };
           st.accounts.push(acc);
           acc.startingBalance = startingBalanceFor(st, acc, current);
         });
         toast('Account added');
+        askAboutBlanks(store, 'account', newId);
       }
       return undefined;
     },
@@ -579,16 +583,18 @@ function goalDialog(store, g) {
       if (!name) return 'Enter a goal name.';
       const saved = Number(el.saved.value) || 0;
       const data = { name, target: Number(el.target.value) || 0, targetDate: el.targetDate.value || null, accountId: el.accountId?.value || null };
+      const goalId = g?.id || uid();
       store.update((st) => {
         let goal = g && st.savingsGoals.find((x) => x.id === g.id);
         if (!goal) {
-          goal = { id: uid(), createdAt: new Date().toISOString(), startingSaved: 0 };
+          goal = { id: goalId, createdAt: new Date().toISOString(), startingSaved: 0 };
           st.savingsGoals.push(goal);
         }
         Object.assign(goal, data);
         goal.startingSaved = round2(saved - (goalSaved(st, goal) - (goal.startingSaved || 0)));
       });
       toast('Goal saved');
+      askAboutBlanks(store, 'goal', goalId);
       return undefined;
     },
   });
@@ -661,3 +667,6 @@ function bind(main, store, tab) {
     }
   };
 }
+
+registerFixer('account', accountDialog);
+registerFixer('goal', goalDialog);

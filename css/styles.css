@@ -679,3 +679,16 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
   .plan-card .ring { align-self: center; }
 }
 .plan-need { font-size: 1rem; margin: 4px 0; }
+
+/* Needs attention: highlighted boxes and prompts */
+.needs-fill { position: relative; border-radius: 12px; outline: 2px solid var(--warn); outline-offset: 4px; background: var(--warn-soft); box-shadow: 0 0 0 4px var(--warn-soft); animation: fill-pulse 1.2s ease-in-out 2; }
+.needs-fill input, .needs-fill select { border-color: var(--warn); }
+.fill-badge { align-self: flex-start; font-size: 0.6875rem; font-weight: 700; color: var(--warn); text-transform: uppercase; letter-spacing: 0.04em; }
+@keyframes fill-pulse { 50% { outline-offset: 7px; } }
+@media (prefers-reduced-motion: reduce) { .needs-fill { animation: none; } }
+.missing-list { margin: 4px 0 8px; padding-left: 20px; }
+.paid-q { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface-2); text-align: center; }
+.paid-name { font-weight: 600; }
+.paid-amt { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.alert-list a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.alert-list button.link-like { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
