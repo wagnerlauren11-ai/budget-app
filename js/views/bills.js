@@ -148,7 +148,7 @@ function manageSection(s) {
     </section>`;
 }
 
-export function recurringDialog(store, item, defaults = {}) {
+export function recurringDialog(store, item, defaults = {}, { onSaved } = {}) {
   const s = store.state;
   const v = { kind: 'bill', frequency: 'monthly', dueDay: 1, active: true, ...defaults, ...(item || {}) };
   const accts = s.accounts.filter((a) => !a.archived);
@@ -240,6 +240,7 @@ export function recurringDialog(store, item, defaults = {}) {
       if (item) store.patch('recurring', item.id, data);
       else store.add('recurring', { id: recId, ...data, createdAt: new Date().toISOString() });
       toast('Saved');
+      onSaved?.(recId);
       if (data.active) askAboutBlanks(store, 'recurring', recId);
       return undefined;
     },

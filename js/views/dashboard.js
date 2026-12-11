@@ -5,16 +5,20 @@ import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import {
   monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
-  goalStatus, parseDate, balance,
+  goalStatus, parseDate, balance, occurrences,
 } from '../finance.js';
 import { inRange } from '../dates.js';
-import { payOccurrence } from './bills.js';
+import { payOccurrence, recurringDialog } from './bills.js';
+import { repeatingSuggestions } from '../repeating.js';
 import { versionLabel } from '../version.js';
 import { activeReminders, duePayments, markedNotPaid, answerPaid, openPayForm, openFix, duplicateGroups, reviewDuplicates } from '../attention.js';
 
 const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
 
 const listJoin = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
+const shortDay = (k) => new Date(`${k}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const FREQ_WORDS = { weekly: 'Every week', biweekly: 'Every 2 weeks', monthly: 'Every month', yearly: 'Every year' };
 
 export function renderDashboard(main, store) {
   const s = store.state;
@@ -50,6 +54,7 @@ export function renderDashboard(main, store) {
   const toConfirm = dueNow.filter((o) => !o.item.autopay && !markedNotPaid(o));
   const unpaid = dueNow.filter((o) => markedNotPaid(o));
   const dupes = duplicateGroups(s);
+  const rep = repeatingSuggestions(s);
   const work = workAccounts(s).filter((w) => w.balance > 0.005);
   const transferDay = s.settings.transferDay;
   const isTransferDay = transferDay != null && now.getDay() === Number(transferDay);
@@ -141,6 +146,40 @@ export function renderDashboard(main, store) {
         </div>
       </section>` : ''}
 
+    ${rep.add.length || rep.update.length ? `
+      <section class="card paid-section">
+        <h2>Repeating charges</h2>
+        <p class="muted small">These look like they come back on a schedule.</p>
+        <div class="paid-list">
+          ${rep.update.map((u) => `
+            <div class="paid-row">
+              <div class="paid-info">
+                <strong>Update ${escapeHtml(u.item.name)}?</strong>
+                <span class="muted small block">Your ${u.item.kind === 'subscription' ? 'subscription' : 'bill'} is missing ${u.missing.join(' and ')}. Use the ${shortDay(u.last.date)} charge: ${money(u.last.amount)}${u.last.accountId ? ` from ${escapeHtml(s.accounts.find((a) => a.id === u.last.accountId)?.name || '')}` : ''}.</span>
+              </div>
+              <div class="paid-buttons" role="group" aria-label="Update ${escapeHtml(u.item.name)}?">
+                <button type="button" class="btn" data-action="rep-update" data-id="${u.item.id}">Update</button>
+                <button type="button" class="btn secondary" data-action="rep-later" data-id="${u.item.id}">Not now</button>
+              </div>
+            </div>`).join('')}
+          ${rep.add.map((a) => {
+            const kinds = a.kind === 'subscription' ? ['subscription', 'bill'] : ['bill', 'subscription'];
+            return `
+            <div class="paid-row">
+              <div class="paid-info">
+                <strong>${escapeHtml(a.name)}</strong>
+                <span class="paid-row-amt">${money(a.last.amount)}</span>
+                <span class="muted small block">${FREQ_WORDS[a.fills.frequency]} · ${a.count} charges, last ${shortDay(a.last.date)}. Add it as a subscription or bill?</span>
+              </div>
+              <div class="paid-buttons" role="group" aria-label="Add ${escapeHtml(a.name)} as a subscription or bill?">
+                ${kinds.map((k, i) => `<button type="button" class="btn${i ? ' secondary' : ''}" data-action="rep-add" data-key="${escapeHtml(a.key)}" data-kind="${k}">${k === 'bill' ? 'Bill' : 'Subscription'}</button>`).join('')}
+                <button type="button" class="btn secondary" data-action="rep-no" data-key="${escapeHtml(a.key)}">Not repeating</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>` : ''}
+
     <div class="stat-grid">
       <a class="card stat" href="#/time">
         <span class="stat-label">Hours this week</span>
@@ -214,5 +253,33 @@ export function renderDashboard(main, store) {
     if (btn.dataset.action === 'pay-now') openPayForm(store, item, btn.dataset.date);
     if (btn.dataset.action === 'dupes') reviewDuplicates(store, btn.dataset.id);
     if (btn.dataset.action === 'pay') payOccurrence(store, item, btn.dataset.date);
+    // Repeating charges
+    // Each past charge counts as the payment for the closest due date (paid Dec 2 for a bill due Dec 1).
+    const link = (ids) => (recId) => store.update((d) => {
+      const r = d.recurring.find((x) => x.id === recId);
+      const half = { weekly: 3, biweekly: 7, monthly: 15, yearly: 60 }[r?.frequency] || 15;
+      for (const t of d.transactions) {
+        if (!ids.includes(t.id)) continue;
+        const day = new Date(`${t.date}T00:00`);
+        const near = r ? occurrences(r, { start: addDays(day, -half), end: addDays(day, half + 1) })
+          .sort((x, y) => Math.abs(x - day) - Math.abs(y - day))[0] : null;
+        t.recurringId = recId;
+        t.dueDate = near ? dayKey(near) : t.date;
+      }
+    });
+    const skip = (k) => store.update((d) => { d.settings.notRecurring = [...(d.settings.notRecurring || []), k]; });
+    if (btn.dataset.action === 'rep-add') {
+      const a = rep.add.find((x) => x.key === btn.dataset.key);
+      recurringDialog(store, null, { kind: btn.dataset.kind, name: a.name, ...a.fills }, { onSaved: link(a.ids) });
+    }
+    if (btn.dataset.action === 'rep-no') skip(btn.dataset.key);
+    if (btn.dataset.action === 'rep-update') {
+      const u = rep.update.find((x) => x.item.id === item.id);
+      const filled = { ...item };
+      if (u.missing.includes('amount')) filled.amount = u.fills.amount;
+      if (u.missing.includes('account')) filled.accountId = u.fills.accountId;
+      recurringDialog(store, filled, {}, { onSaved: link(u.ids) });
+    }
+    if (btn.dataset.action === 'rep-later') skip(`upd:${item.id}`);
   };
 }

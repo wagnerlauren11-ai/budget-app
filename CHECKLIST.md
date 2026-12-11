@@ -15,7 +15,7 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish version 3.9: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
+- [ ] Publish version 3.10: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
 - [ ] **Reminder:** look up the Indigo card's interest rate (APR) and add it (Debt › Indigo). Home shows a reminder until it's filled in
@@ -26,6 +26,8 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] "Repeating charges" on Home: add a charge that repeats as a subscription or bill, or update a bill with the same name that has empty boxes
+- [x] Version 3.10
 - [x] Rename a store once and every transaction with that name changes too; bank imports use the new name (Settings › Store names)
 - [x] Version 3.9
 - [x] Flag possible duplicate charges (same date, store and amount) with Edit, Delete or Keep all
