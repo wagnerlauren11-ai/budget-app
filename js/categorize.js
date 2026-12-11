@@ -78,6 +78,13 @@ export function storeKey(payee) {
 
 export const toReview = (s) => s.transactions.filter((t) => t.review);
 
+// The name you chose for a store, if you renamed it ("Amzn Mktp" -> "Amazon").
+export function renamedPayee(s, name) {
+  const key = String(name || '').trim().toLowerCase();
+  const r = key && (s.payeeNames || []).find((x) => x.from === key);
+  return r ? r.to : name;
+}
+
 // Store name for display: "Amazon.com" -> "Amazon", "Walmart.com Purchase" -> "Walmart Purchase".
 export function storeName(name) {
   const out = String(name || '').replace(/\.com\b/gi, '').replace(/\s{2,}/g, ' ').trim();

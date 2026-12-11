@@ -97,6 +97,16 @@ export function renderSettings(main, store) {
     </section>
 
     <section class="card">
+      <h2>Store names</h2>
+      ${(store.state.payeeNames || []).length ? [...store.state.payeeNames].sort((a, b) => a.to.localeCompare(b.to)).map((r) => `
+        <div class="entry-row rule-row">
+          <span class="entry-main"><span class="entry-title">${escapeHtml(r.to)}</span><span class="entry-sub muted">Replaces “${escapeHtml(r.from)}”</span></span>
+          <button type="button" class="icon-btn" data-action="delete-name" data-id="${r.id}" aria-label="Stop renaming ${escapeHtml(r.from)}">&times;</button>
+        </div>`).join('') : '<p class="muted">No renamed stores yet. Edit a transaction and change its description to rename that store everywhere.</p>'}
+      <p class="muted small">Bank imports with the old name get the new one.</p>
+    </section>
+
+    <section class="card">
       <div class="card-head">
         <h2>Income sources</h2>
         <button class="btn secondary" type="button" data-action="add-source">Add</button>
@@ -172,6 +182,13 @@ export function renderSettings(main, store) {
       if (confirm(`Delete the rule for "${r.match}"? Transactions already filed stay where they are.`)) {
         store.update((st) => { st.categoryRules = st.categoryRules.filter((x) => x.id !== r.id); });
         toast('Rule deleted');
+      }
+    }
+    if (btn.dataset.action === 'delete-name') {
+      const r = store.state.payeeNames.find((x) => x.id === btn.dataset.id);
+      if (confirm(`Stop renaming "${r.from}" to "${r.to}"? Transactions already renamed keep the new name.`)) {
+        store.update((st) => { st.payeeNames = st.payeeNames.filter((x) => x.id !== r.id); });
+        toast('Removed');
       }
     }
     if (btn.dataset.action === 'add-source') sourceDialog(store);

@@ -44,6 +44,7 @@ export const DEFAULT_CATEGORIES = [
   savingsGoals:  { id, name, target, targetDate, accountId, startingSaved, createdAt }
   notes:         { id, regarding, text, createdAt, updatedAt }
   categoryRules: { id, match: 'store name', category, createdAt }   // imports from this store get this category
+  payeeNames:    { id, from: 'old name, lowercase', to: 'New Name', createdAt }   // renamed stores, used for imports too
   reminders:     { id, kind: 'account'|'debt'|'recurring'|'project'|'goal', itemId, fields: [], createdAt }
   debtPlans:     { id, name, debtIds: [], mode: 'monthly'|'date', monthly, targetDate: 'YYYY-MM', strategy, createdAt }
 */
@@ -81,11 +82,12 @@ function defaultState() {
     debtPlans: [],
     reminders: [],
     categoryRules: [],
+    payeeNames: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
-  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules'];
+  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules', 'payeeNames'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.

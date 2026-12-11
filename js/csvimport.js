@@ -4,7 +4,7 @@ import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
-import { guessCategory, guessSource, storeName } from './categorize.js';
+import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
 
 // ---------- CSV parsing ----------
 export function parseCSV(text) {
@@ -124,7 +124,7 @@ export function buildRows(s, rows, cols, accountId, flip) {
     }
     if (!date || amt == null || amt === 0) continue;
     const raw = r[cols.desc] || '';
-    const payee = cleanPayee(raw);
+    const payee = renamedPayee(s, cleanPayee(raw));
     const type = amt < 0 ? 'expense' : 'income';
     const amount = Math.round(Math.abs(amt) * 100) / 100;
     const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee);

@@ -139,12 +139,41 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       }
       if (tx?.splits && (type !== 'expense' || amount !== tx.amount || data.category !== tx.category)) data.splits = null;
       if (tx) {
+        const oldName = tx.payee; // read before saving: patch updates tx itself
         store.patch('transactions', tx.id, data);
         toast('Saved');
+        if (oldName && data.payee && oldName !== data.payee) setTimeout(() => renameEverywhere(store, oldName, data.payee), 50);
       } else {
         store.add('transactions', { id: uid(), ...data, createdAt: new Date().toISOString() });
         toast(`${type === 'expense' ? 'Expense' : type === 'income' ? 'Income' : 'Transfer'} of ${money(amount)} added`);
       }
+      return undefined;
+    },
+  });
+}
+
+// After renaming one transaction: offer to rename every one with the old name, and remember it for imports.
+export function renameEverywhere(store, oldName, newName) {
+  const from = oldName.trim().toLowerCase();
+  const others = store.state.transactions.filter((t) => t.payee && t.payee.trim().toLowerCase() === from);
+  const n = others.length;
+  openDialog({
+    title: 'Rename everywhere?',
+    submitLabel: 'Rename all',
+    cancelLabel: 'Just this one',
+    body: `<p>${n ? `Change ${n === 1 ? 'the other transaction' : `all ${n} other transactions`} named <strong>${escapeHtml(oldName)}</strong> to <strong>${escapeHtml(newName)}</strong>?` : `Always use <strong>${escapeHtml(newName)}</strong> for <strong>${escapeHtml(oldName)}</strong>?`}</p>
+      <p class="muted small">Bank imports named ${escapeHtml(oldName)} will use the new name too. You can undo this in Settings › Store names.</p>`,
+    onSubmit() {
+      const to = newName.trim();
+      const toKey = to.toLowerCase();
+      store.update((st) => {
+        for (const t of st.transactions) if (t.payee && t.payee.trim().toLowerCase() === from) t.payee = to;
+        const list = (st.payeeNames || []).filter((r) => r.from !== from && r.from !== toKey);
+        for (const r of list) if (r.to.toLowerCase() === from) r.to = to; // earlier renames follow along
+        if (from !== toKey) list.push({ id: uid(), from, to, createdAt: new Date().toISOString() });
+        st.payeeNames = list;
+      });
+      toast(n ? `Renamed ${n + 1} transactions` : 'Name saved');
       return undefined;
     },
   });
