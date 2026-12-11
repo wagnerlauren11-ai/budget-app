@@ -15,24 +15,22 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish the update: GitHub Desktop → **Push origin**
+- [ ] Publish version 3.2: GitHub Desktop → **Push origin**, then close and reopen the app (check the bottom of Home)
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
 - [ ] Grocery Money: set its day and amount when known, then tick Active (Bills › Manage)
-
-### Optional extras
-- [ ] Import transactions from a bank CSV file
-- [ ] Browser/phone notifications before due dates
-- [ ] Custom date ranges in time reports (e.g. pay periods)
-
-### Phase 7 — Polish & launch
-- [ ] Write a short README (how to use, how to back up)
 
 ---
 
 ## Completed
 
 ### Updates
+- [x] Import transactions from a bank CSV file (Money › Activity › Import bank file; skips duplicates and card payments)
+- [x] Bill reminders: notifications when the app opens plus an app-icon badge (Settings › Bill reminders)
+- [x] Custom date ranges in time reports (e.g. pay periods), with back/forward by the same length
+- [x] Write a short README (how to use, how to back up)
+- [x] Version 3.2
+- [x] Publish the update: GitHub Desktop → **Push origin**
 - [x] Show the app version at the bottom of Home and Settings
 
 ### Planning

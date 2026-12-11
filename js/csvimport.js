@@ -1,0 +1,307 @@
+// Import transactions from a bank or card CSV download.
+// Everything happens on the device: the file is read in the browser and never uploaded.
+import { openDialog } from './dialog.js';
+import { uid, escapeHtml, money, toast } from './utils.js';
+import { options } from './ui.js';
+import { parseDate } from './finance.js';
+
+// ---------- CSV parsing ----------
+export function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  text = text.replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((x) => x.trim() !== '')) rows.push(row);
+      row = [];
+    } else field += c;
+  }
+  row.push(field);
+  if (row.some((x) => x.trim() !== '')) rows.push(row);
+  return rows.map((r) => r.map((x) => x.trim()));
+}
+
+// Dates: 2026-12-10, 12/10/2026, 12/10/26, 12-10-2026, Dec 10, 2026
+export function parseAnyDate(v) {
+  if (!v) return null;
+  v = v.trim();
+  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (m) {
+    let y = +m[3];
+    if (y < 100) y += 2000;
+    return iso(y, +m[1], +m[2]);
+  }
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+function iso(y, mo, d) {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+// Amounts: -12.34, (12.34), $1,234.56, 12.34 CR
+export function parseAmount(v) {
+  if (v == null) return null;
+  let s = String(v).trim();
+  if (!s) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  if (/\bCR$/i.test(s)) { s = s.replace(/\s*CR$/i, ''); }
+  if (s.includes('-')) neg = !neg;
+  s = s.replace(/[^0-9.]/g, '');
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+
+// ---------- Column detection ----------
+const GUESS = {
+  date: [/^(transaction |trans\.? |posted |post |posting )?date$/i, /date/i],
+  desc: [/^(description|payee|merchant|name|memo|details)$/i, /desc|payee|merchant|name/i],
+  amount: [/^amount$/i, /amount/i],
+  debit: [/^(debit|withdrawals?|money out|charges?)$/i, /debit|withdraw/i],
+  credit: [/^(credit|deposits?|money in|payments?)$/i, /credit|deposit/i],
+};
+function findCol(headers, key, exclude = []) {
+  for (const re of GUESS[key]) {
+    const i = headers.findIndex((h, idx) => !exclude.includes(idx) && re.test(h));
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+export function guessColumns(headers) {
+  const date = findCol(headers, 'date');
+  const desc = findCol(headers, 'desc', [date]);
+  const amount = findCol(headers, 'amount', [date, desc]);
+  const debit = amount >= 0 ? -1 : findCol(headers, 'debit', [date, desc]);
+  const credit = amount >= 0 ? -1 : findCol(headers, 'credit', [date, desc, debit]);
+  return { date, desc, amount, debit, credit };
+}
+
+// Tidy a bank description: "POS DEBIT  TST* JOE'S CAFE #1234 SEATTLE" -> "Joe's Cafe"
+export function cleanPayee(v) {
+  let s = (v || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(pos|debit card|debit|purchase|recurring|ach|card) (purchase |debit |payment )?/i, '');
+  s = s.replace(/^(tst|sq|sp|pp|paypal)\s?\*\s?/i, '');
+  s = s.replace(/\s+#?\d{3,}.*$/, '');
+  s = s.trim();
+  if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s\-/&])([a-z])/g, (_, a, c) => a + c.toUpperCase());
+  return s.slice(0, 80) || (v || '').trim().slice(0, 80);
+}
+
+// ---------- Turning rows into transactions ----------
+// flip: true when spending shows as a positive number (most credit card downloads).
+export function buildRows(s, rows, cols, accountId, flip) {
+  const acct = s.accounts.find((a) => a.id === accountId);
+  const isCredit = acct?.type === 'credit';
+  const out = [];
+  for (const r of rows) {
+    const date = parseAnyDate(r[cols.date]);
+    let amt;
+    if (cols.amount >= 0) {
+      amt = parseAmount(r[cols.amount]);
+      if (amt != null && flip) amt = -amt;
+    } else {
+      const d = parseAmount(r[cols.debit]);
+      const c = parseAmount(r[cols.credit]);
+      amt = (c ? Math.abs(c) : 0) - (d ? Math.abs(d) : 0);
+      if (!d && !c) amt = null;
+    }
+    if (!date || amt == null || amt === 0) continue;
+    const raw = r[cols.desc] || '';
+    const payee = cleanPayee(raw);
+    const type = amt < 0 ? 'expense' : 'income';
+    const amount = Math.round(Math.abs(amt) * 100) / 100;
+    const prev = matchPrevious(s, payee, type);
+    const dup = s.transactions.some((t) => (t.accountId === accountId || t.toAccountId === accountId)
+      && Math.abs(t.amount - amount) < 0.005
+      && Math.abs(parseDate(t.date) - parseDate(date)) <= 3 * 86400000);
+    // Money coming onto a credit card is usually a payment you already logged as a transfer.
+    const cardPayment = isCredit && type === 'income';
+    out.push({
+      date, amount, type, payee, raw,
+      category: type === 'expense' ? (prev?.category || 'other') : null,
+      source: type === 'income' ? (prev?.source || null) : null,
+      dup, cardPayment,
+      include: !dup && !cardPayment,
+    });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function matchPrevious(s, payee, type) {
+  const name = payee.toLowerCase();
+  if (!name) return null;
+  const list = [...s.transactions].reverse().filter((t) => t.type === type && t.payee);
+  return list.find((t) => t.payee.toLowerCase() === name)
+    || list.find((t) => {
+      const p = t.payee.toLowerCase();
+      return p.length >= 4 && (name.startsWith(p) || p.startsWith(name));
+    })
+    || null;
+}
+
+// ---------- Dialog ----------
+export function openCsvImport(store, defaultAccountId) {
+  const s = store.state;
+  const accounts = s.accounts.filter((a) => !a.archived);
+  if (!accounts.length) {
+    toast('Add an account first (Money › Accounts)');
+    return;
+  }
+  const st = { rows: [], headers: [], cols: null, items: [], flip: false };
+  const cats = s.categories.filter((c) => !c.archived && c.auto !== 'savings');
+
+  openDialog({
+    title: 'Import from bank file',
+    submitLabel: 'Import',
+    body: `
+      <p class="muted small">Download a CSV file from your bank or card website, then choose it here. The file stays on this device.</p>
+      <label class="field">Account
+        <select name="accountId">${options(accounts, defaultAccountId || accounts[0].id)}</select>
+      </label>
+      <label class="field">Bank file (.csv)
+        <input name="file" type="file" accept=".csv,text/csv,text/plain">
+      </label>
+      <div data-mapping hidden></div>
+      <div data-preview></div>`,
+    onOpen(form) {
+      const el = form.elements;
+      const mapping = form.querySelector('[data-mapping]');
+      const preview = form.querySelector('[data-preview]');
+
+      const colSelect = (name, label, val, optional) => `
+        <label class="field">${label}
+          <select name="${name}">
+            ${optional ? `<option value="-1" ${val < 0 ? 'selected' : ''}>(none)</option>` : ''}
+            ${st.headers.map((h, i) => `<option value="${i}" ${i === val ? 'selected' : ''}>${escapeHtml(h || `Column ${i + 1}`)}</option>`).join('')}
+          </select>
+        </label>`;
+
+      const renderMapping = () => {
+        const c = st.cols;
+        mapping.hidden = false;
+        mapping.innerHTML = `
+          <details class="csv-cols" ${c.date < 0 || c.desc < 0 || (c.amount < 0 && c.debit < 0 && c.credit < 0) ? 'open' : ''}>
+            <summary>Columns in this file</summary>
+            <div class="csv-col-grid">
+              ${colSelect('cDate', 'Date', c.date)}
+              ${colSelect('cDesc', 'Description', c.desc)}
+              ${colSelect('cAmount', 'Amount', c.amount, true)}
+              ${colSelect('cDebit', 'Money out (if separate)', c.debit, true)}
+              ${colSelect('cCredit', 'Money in (if separate)', c.credit, true)}
+            </div>
+          </details>
+          ${c.amount >= 0 ? `
+          <label class="check"><input type="checkbox" name="flip" ${st.flip ? 'checked' : ''}> Purchases show as positive numbers in this file</label>` : ''}`;
+      };
+
+      const recompute = () => {
+        if (!st.cols) return;
+        st.items = buildRows(store.state, st.rows, st.cols, el.accountId.value, st.flip);
+        renderPreview();
+      };
+
+      const renderPreview = () => {
+        if (!st.items.length) {
+          preview.innerHTML = '<p class="muted">No transactions found. Check the columns above.</p>';
+          return;
+        }
+        const n = st.items.filter((x) => x.include).length;
+        preview.innerHTML = `
+          <div class="csv-summary">
+            <strong>${n} of ${st.items.length} selected</strong>
+            <span class="muted small">Unticked: already in the app or card payments</span>
+          </div>
+          <div class="csv-list">
+            ${st.items.map((x, i) => `
+              <div class="csv-row ${x.include ? '' : 'off'}">
+                <input type="checkbox" data-i="${i}" ${x.include ? 'checked' : ''} aria-label="Import ${escapeHtml(x.payee)}">
+                <div class="csv-main">
+                  <div class="csv-top">
+                    <span class="entry-title">${escapeHtml(x.payee)}</span>
+                    <span class="amt ${x.type === 'income' ? 'in' : ''}">${x.type === 'income' ? '+' : '&minus;'}${money(x.amount)}</span>
+                  </div>
+                  <div class="csv-sub muted small">
+                    ${parseDate(x.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                    ${x.dup ? ' · <span class="chip warn">Looks already added</span>' : ''}
+                    ${x.cardPayment ? ' · <span class="chip neutral">Card payment or refund</span>' : ''}
+                  </div>
+                  ${x.type === 'expense' ? `
+                  <select data-cat="${i}" aria-label="Category for ${escapeHtml(x.payee)}">${options(cats, x.category)}</select>` : `
+                  <select data-src="${i}" aria-label="Income source for ${escapeHtml(x.payee)}"><option value="">Income source…</option>${options(store.state.incomeSources, x.source)}</select>`}
+                </div>
+              </div>`).join('')}
+          </div>`;
+      };
+
+      el.file.addEventListener('change', async () => {
+        const file = el.file.files[0];
+        if (!file) return;
+        const all = parseCSV(await file.text());
+        // Some banks put a few lines of account info above the header row.
+        const hIdx = Math.max(0, all.findIndex((r) => r.some((x) => /date/i.test(x)) && r.length >= 3));
+        st.headers = all[hIdx] || [];
+        st.rows = all.slice(hIdx + 1);
+        st.cols = guessColumns(st.headers);
+        // Guess the sign: if most amounts are positive on a card, purchases are positive.
+        if (st.cols.amount >= 0) {
+          const nums = st.rows.map((r) => parseAmount(r[st.cols.amount])).filter((x) => x);
+          const pos = nums.filter((x) => x > 0).length;
+          const acct = store.state.accounts.find((a) => a.id === el.accountId.value);
+          st.flip = acct?.type === 'credit' ? pos >= nums.length / 2 : pos > nums.length * 0.8;
+        }
+        renderMapping();
+        recompute();
+      });
+
+      form.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.name === 'accountId') recompute();
+        else if (t.name === 'flip') { st.flip = t.checked; recompute(); }
+        else if (/^c(Date|Desc|Amount|Debit|Credit)$/.test(t.name)) {
+          const key = { cDate: 'date', cDesc: 'desc', cAmount: 'amount', cDebit: 'debit', cCredit: 'credit' }[t.name];
+          st.cols[key] = Number(t.value);
+          renderMapping();
+          recompute();
+        } else if (t.dataset.i != null) {
+          st.items[+t.dataset.i].include = t.checked;
+          renderPreview();
+        } else if (t.dataset.cat != null) st.items[+t.dataset.cat].category = t.value;
+        else if (t.dataset.src != null) st.items[+t.dataset.src].source = t.value || null;
+      });
+    },
+    onSubmit(form) {
+      const accountId = form.elements.accountId.value;
+      const chosen = st.items.filter((x) => x.include);
+      if (!st.rows.length) return 'Choose a CSV file first.';
+      if (!chosen.length) return 'Tick at least one transaction to import.';
+      const now = new Date().toISOString();
+      store.update((d) => {
+        for (const x of chosen) {
+          d.transactions.push({
+            id: uid(), type: x.type, amount: x.amount, date: x.date, accountId,
+            payee: x.payee, note: '', category: x.category, source: x.source,
+            toAccountId: null, debtId: null, goalId: null, recurringId: null, dueDate: null,
+            imported: true, createdAt: now,
+          });
+        }
+      });
+      toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}`);
+      return undefined;
+    },
+  });
+}

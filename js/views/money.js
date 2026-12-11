@@ -3,6 +3,7 @@ import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
 import { monthNav, progress, tabs, options } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
+import { openCsvImport } from '../csvimport.js';
 import { inRange } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary,
@@ -132,7 +133,10 @@ function activity(s) {
     </div>
 
     <section class="card">
-      <h2>Transactions</h2>
+      <div class="card-head">
+        <h2>Transactions</h2>
+        <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
+      </div>
       <div id="tx-list">${txList(s)}</div>
     </section>
 
@@ -589,6 +593,7 @@ function bind(main, store, tab) {
       case 'month-prev': ui.month = shiftMonth(ui.month, -1); return rerender();
       case 'month-next': ui.month = shiftMonth(ui.month, 1); return rerender();
       case 'month-today': ui.month = monthKey(new Date()); return rerender();
+      case 'import-csv': return openCsvImport(store, ui.account !== 'all' ? ui.account : undefined);
       case 'add-account': return accountDialog(store);
       case 'edit-account': return accountDialog(store, s.accounts.find((a) => a.id === id));
       case 'transfer': return openTransactionDialog(store, { preset: { type: 'transfer' } });

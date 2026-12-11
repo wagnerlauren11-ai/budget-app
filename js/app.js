@@ -9,6 +9,7 @@ import { renderDebt } from './views/debt.js';
 import { renderMore } from './views/more.js';
 import { openTransactionDialog } from './txdialog.js';
 import { runAutopay } from './autopay.js';
+import { checkReminders } from './reminders.js';
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -98,11 +99,13 @@ window.addEventListener('hashchange', render);
 
 applyTheme();
 runAutopay(store);
+checkReminders(store.state);
+store.subscribe(() => checkReminders(store.state)); // keeps the icon badge current as bills are paid
 render();
 
 // Catch autopay dates that pass while the app sits open or in the background.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') runAutopay(store);
+  if (document.visibilityState === 'visible') { runAutopay(store); checkReminders(store.state); }
 });
 
 // Ask the browser not to clear this app's data when space runs low.

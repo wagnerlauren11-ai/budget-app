@@ -1,5 +1,5 @@
 // Bump this with every update you publish (and bump CACHE in sw.js to match).
-export const APP_VERSION = '3.1';
+export const APP_VERSION = '3.2';
 export const APP_UPDATED = '2026-12-10';
 
 export function versionLabel() {

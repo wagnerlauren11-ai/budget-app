@@ -622,3 +622,20 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
   .cal-item { font-size: 0.625rem; padding: 1px 2px; }
 }
 .app-version { text-align: center; color: var(--muted); font-size: 0.75rem; margin: 24px 0 8px; }
+
+/* Bank file import */
+.csv-cols summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; padding: 4px 0; }
+.csv-col-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.csv-summary { display: flex; flex-direction: column; gap: 2px; }
+.csv-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.csv-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.csv-row > input { width: 20px; height: 20px; min-height: 0; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.csv-row.off .csv-main { opacity: 0.55; }
+.csv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.csv-top { display: flex; justify-content: space-between; gap: 8px; }
+.csv-top .entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csv-main select { font-size: 0.875rem; padding: 6px 8px; min-height: 36px; }
+
+/* Custom report range */
+.range-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.range-inputs input { width: 100%; min-width: 0; }

@@ -54,6 +54,7 @@ function defaultState() {
       lastBackupAt: null,
       debtBudget: null,      // monthly amount for the payoff plan (null = minimums)
       payoffStrategy: 'avalanche',
+      remindDays: null,      // remind about bills due within this many days (null = off)
     },
     projects: [],
     timeEntries: [],

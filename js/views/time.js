@@ -9,7 +9,23 @@ import { goalPlan, monthKey, monthLabel, ACCOUNT_TYPES } from '../finance.js';
 import { progress, options } from '../ui.js';
 
 // View state that doesn't need saving.
-const ui = { period: 'week', anchor: new Date(), project: 'all', metric: 'hours' };
+const ui = { period: 'week', anchor: new Date(), project: 'all', metric: 'hours', from: null, to: null };
+
+// Custom range: from/to are inclusive 'YYYY-MM-DD' dates (e.g. a pay period). Defaults to the last 14 days.
+function reportRange(s) {
+  if (ui.period !== 'custom') return D.periodRange(ui.period, ui.anchor, s.settings.weekStart);
+  if (!ui.from || !ui.to) {
+    const today = D.startOfDay(new Date());
+    ui.to = D.dayKey(today);
+    ui.from = D.dayKey(D.addDays(today, -13));
+  }
+  let start = D.fromInputs(ui.from);
+  let end = D.addDays(D.fromInputs(ui.to), 1);
+  if (end <= start) { [start, end] = [D.addDays(end, -1), D.addDays(start, 1)]; }
+  return { start, end };
+}
+const rangeDays = (r) => Math.round((r.end - r.start) / 86400000);
+const byMonth = (r) => (ui.period === 'year' || (ui.period === 'custom' && rangeDays(r) > 62));
 let ticker = null;
 
 export function renderTime(main, store) {
@@ -18,7 +34,7 @@ export function renderTime(main, store) {
   const byId = Object.fromEntries(s.projects.map((p) => [p.id, p]));
   if (ui.project !== 'all' && !byId[ui.project]) ui.project = 'all';
 
-  const range = D.periodRange(ui.period, ui.anchor, s.settings.weekStart);
+  const range = reportRange(s);
   const filtered = s.timeEntries.filter((e) => ui.project === 'all' || e.projectId === ui.project);
   const inPeriod = filtered.filter((e) => D.inRange(new Date(e.start), range));
 
@@ -241,21 +257,24 @@ function report(s, byId, range, inPeriod) {
 
   // Buckets: days for week/month, months for year.
   const buckets = [];
-  if (ui.period === 'year') {
-    for (let m = 0; m < 12; m++) {
-      const start = new Date(range.start.getFullYear(), m, 1);
+  if (byMonth(range)) {
+    for (let start = new Date(range.start.getFullYear(), range.start.getMonth(), 1); start < range.end; start = new Date(start.getFullYear(), start.getMonth() + 1, 1)) {
       buckets.push({
-        start, end: new Date(start.getFullYear(), m + 1, 1),
+        start: start < range.start ? range.start : start,
+        end: new Date(Math.min(new Date(start.getFullYear(), start.getMonth() + 1, 1), range.end)),
         label: start.toLocaleDateString(undefined, { month: 'short' }),
         title: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
       });
     }
   } else {
-    for (let d = range.start; d < range.end; d = D.addDays(d, 1)) {
+    const shortSpan = ui.period === 'week' || (ui.period === 'custom' && rangeDays(range) <= 8);
+    const step = Math.ceil(rangeDays(range) / 7);
+    let i = 0;
+    for (let d = range.start; d < range.end; d = D.addDays(d, 1), i++) {
       buckets.push({
         start: d, end: D.addDays(d, 1),
-        label: ui.period === 'week' ? d.toLocaleDateString(undefined, { weekday: 'short' }) : String(d.getDate()),
-        showLabel: ui.period === 'week' || d.getDate() === 1 || d.getDate() % 5 === 0,
+        label: shortSpan ? d.toLocaleDateString(undefined, { weekday: 'short' }) : String(d.getDate()),
+        showLabel: shortSpan || (ui.period === 'custom' ? i % step === 0 : d.getDate() === 1 || d.getDate() % 5 === 0),
         title: d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }),
       });
     }
@@ -281,13 +300,18 @@ function report(s, byId, range, inPeriod) {
   return `
     <div class="filters">
       <div class="segmented" role="group" aria-label="Period">
-        ${['week', 'month', 'year'].map((p) => `<button type="button" class="seg${ui.period === p ? ' active' : ''}" aria-pressed="${ui.period === p}" data-action="period" data-period="${p}">${p[0].toUpperCase() + p.slice(1)}</button>`).join('')}
+        ${['week', 'month', 'year', 'custom'].map((p) => `<button type="button" class="seg${ui.period === p ? ' active' : ''}" aria-pressed="${ui.period === p}" data-action="period" data-period="${p}">${p[0].toUpperCase() + p.slice(1)}</button>`).join('')}
       </div>
+      ${ui.period === 'custom' ? `
+      <div class="range-inputs">
+        <label class="field">From<input type="date" id="range-from" value="${ui.from}"></label>
+        <label class="field">To<input type="date" id="range-to" value="${ui.to}"></label>
+      </div>` : ''}
       <div class="period-nav">
-        <button type="button" class="icon-btn" data-action="prev" aria-label="Previous ${ui.period}">&#8249;</button>
-        <span class="period-label">${D.periodLabel(ui.period, range)}</span>
-        <button type="button" class="icon-btn" data-action="next" aria-label="Next ${ui.period}">&#8250;</button>
-        ${isCurrent ? '' : '<button type="button" class="btn-link" data-action="today">Today</button>'}
+        <button type="button" class="icon-btn" data-action="prev" aria-label="Previous ${ui.period === 'custom' ? 'range' : ui.period}">&#8249;</button>
+        <span class="period-label">${D.periodLabel(ui.period, range)}${ui.period === 'custom' ? ` <span class="muted small">(${rangeDays(range)} days)</span>` : ''}</span>
+        <button type="button" class="icon-btn" data-action="next" aria-label="Next ${ui.period === 'custom' ? 'range' : ui.period}">&#8250;</button>
+        ${isCurrent || ui.period === 'custom' ? '' : '<button type="button" class="btn-link" data-action="today">Today</button>'}
       </div>
       <select id="filter-project" aria-label="Project filter">
         <option value="all">All projects</option>${projectOptions}
@@ -297,7 +321,7 @@ function report(s, byId, range, inPeriod) {
     <section class="card">
       <div class="card-head">
         <div>
-          <h2>${ui.metric === 'hours' ? 'Hours' : 'Earnings'} by ${ui.period === 'year' ? 'month' : 'day'}</h2>
+          <h2>${ui.metric === 'hours' ? 'Hours' : 'Earnings'} by ${byMonth(range) ? 'month' : 'day'}</h2>
           <p class="muted small">${fmtHours(periodTotals.h)} · ${money(periodTotals.m)} in ${D.periodLabel(ui.period, range)}</p>
         </div>
         <div class="segmented small" role="group" aria-label="Measure">
@@ -306,7 +330,7 @@ function report(s, byId, range, inPeriod) {
         </div>
       </div>
       ${legend(series)}
-      ${barChart({ buckets, format: fmt, tickFormat: tickFmt, label: `${ui.metric === 'hours' ? 'Hours' : 'Earnings'} by ${ui.period === 'year' ? 'month' : 'day'}` })}
+      ${barChart({ buckets, format: fmt, tickFormat: tickFmt, label: `${ui.metric === 'hours' ? 'Hours' : 'Earnings'} by ${byMonth(range) ? 'month' : 'day'}` })}
     </section>
 
     ${ui.period === 'week' ? '' : weekdayCard(s, range, inPeriod)}
@@ -695,6 +719,14 @@ function bind(main, store, byId) {
         return rerender();
       case 'prev':
       case 'next':
+        if (ui.period === 'custom') {
+          // Move the whole range back or forward by its own length (handy for pay periods).
+          const r = reportRange(store.state);
+          const n = rangeDays(r) * (btn.dataset.action === 'next' ? 1 : -1);
+          ui.from = D.dayKey(D.addDays(r.start, n));
+          ui.to = D.dayKey(D.addDays(r.end, n - 1));
+          return rerender();
+        }
         ui.anchor = D.shiftAnchor(ui.period, ui.anchor, btn.dataset.action === 'next' ? 1 : -1);
         return rerender();
       case 'today':
@@ -706,6 +738,13 @@ function bind(main, store, byId) {
   };
 
   main.onchange = (ev) => {
+    if (ev.target.id === 'range-from' || ev.target.id === 'range-to') {
+      if (!ev.target.value) return;
+      ui[ev.target.id === 'range-from' ? 'from' : 'to'] = ev.target.value;
+      if (ui.from > ui.to) [ui.from, ui.to] = [ui.to, ui.from];
+      rerender();
+      return;
+    }
     if (ev.target.id === 'filter-project') {
       ui.project = ev.target.value;
       rerender();

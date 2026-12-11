@@ -1,7 +1,7 @@
 // Offline support. Network first, so updates you push to GitHub show up right away;
 // falls back to the saved copy when there is no connection.
 // Bump CACHE when adding new files so offline first-launch includes them.
-const CACHE = 'budget-v3.1'; // match APP_VERSION in js/version.js
+const CACHE = 'budget-v3.2'; // match APP_VERSION in js/version.js
 const ASSETS = [
   './',
   'index.html',
@@ -18,6 +18,8 @@ const ASSETS = [
   'js/finance.js',
   'js/ui.js',
   'js/version.js',
+  'js/csvimport.js',
+  'js/reminders.js',
   'js/txdialog.js',
   'js/autopay.js',
   'js/setup.js',
@@ -60,4 +62,14 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(() => caches.match(request).then((hit) => hit || caches.match('./'))),
   );
+});
+
+// Tapping a bill reminder opens the app on the Bills page.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) if ('focus' in c) { c.navigate?.(url); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

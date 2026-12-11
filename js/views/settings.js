@@ -2,8 +2,18 @@ import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { mergeSetup } from '../setup.js';
 import { versionLabel } from '../version.js';
+import { askPermission, permission, checkReminders, notificationsSupported } from '../reminders.js';
 
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'MXN'];
+function remindStatus(s) {
+  if (s.remindDays == null) return 'Turn this on to get a notification when a bill or subscription is coming up or overdue.';
+  const p = permission();
+  if (p === 'unsupported') return 'This browser can\'t show notifications. On iPhone, open the app from its Home Screen icon (iOS 16.4 or later). The app icon badge and the Needs attention list on Home still show what\'s due.';
+  if (p === 'denied') return 'Notifications are blocked. To allow them on iPhone: Settings › Notifications › Budget. The Needs attention list on Home still shows what\'s due.';
+  if (p === 'default') return 'Pick an option again and tap Allow when asked.';
+  return 'On. Reminders appear when you open the app (phones can\'t wake a web app on a schedule), and the app icon shows a badge with the number of bills due.';
+}
+
 const DAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 0, 4 + i).toLocaleDateString(undefined, { weekday: 'long' }));
 
 export function renderSettings(main, store) {
@@ -42,6 +52,18 @@ export function renderSettings(main, store) {
         </label>
       </div>
       <p class="muted small">The week start is used for weekly goals and reports. On the reminder day, Home reminds you to move money out of your work account.</p>
+    </section>
+
+
+    <section class="card">
+      <h2>Bill reminders</h2>
+      <label class="field">Remind me about bills
+        <select id="set-remind">
+          ${[[null, 'Off'], [0, 'On the due date'], [1, '1 day before'], [2, '2 days before'], [3, '3 days before'], [7, 'A week before']].map(([v, l]) => `<option value="${v ?? ''}" ${(s.remindDays ?? null) === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </label>
+      <p class="muted small" id="remind-status">${remindStatus(s)}</p>
+      ${s.remindDays != null && permission() === 'granted' ? '<div class="btn-row"><button class="btn secondary" type="button" id="btn-test-remind">Send a test reminder</button></div>' : ''}
     </section>
 
     <section class="card">
@@ -94,6 +116,20 @@ export function renderSettings(main, store) {
   main.querySelector('#set-week').addEventListener('change', (e) => setSetting('weekStart', Number(e.target.value)));
   main.querySelector('#set-transfer').addEventListener('change', (e) => setSetting('transferDay', e.target.value === '' ? null : Number(e.target.value)));
   main.querySelector('#set-theme').addEventListener('change', (e) => setSetting('theme', e.target.value));
+  main.querySelector('#set-remind').addEventListener('change', async (e) => {
+    const v = e.target.value === '' ? null : Number(e.target.value);
+    if (v != null) {
+      const p = await askPermission();
+      if (p === 'denied') toast('Notifications are blocked for this app. The Home screen badge and Needs attention list still work.');
+    }
+    setSetting('remindDays', v);
+    checkReminders(store.state);
+  });
+  main.querySelector('#btn-test-remind')?.addEventListener('click', async () => {
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    const opts = { body: 'Reminders are working. You\'ll see one when a bill is coming up.', icon: 'icons/icon-192.png', tag: 'test' };
+    if (reg?.showNotification) reg.showNotification('Budget', opts); else new Notification('Budget', opts);
+  });
 
   main.onclick = (ev) => {
     const btn = ev.target.closest('[data-action]');
