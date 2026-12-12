@@ -1,10 +1,13 @@
-// Import transactions from a bank or card CSV download.
+// Import transactions from a bank or card statement: a PDF statement or a CSV download.
 // Everything happens on the device: the file is read in the browser and never uploaded.
 import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
 import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
+import { readStatementPdf, pdfRows } from './pdfimport.js';
+
+const PDF_COLS = { date: 0, desc: 1, amount: 2, debit: -1, credit: -1 };
 
 // ---------- CSV parsing ----------
 export function parseCSV(text) {
@@ -154,18 +157,18 @@ export function openCsvImport(store, defaultAccountId) {
     toast('Add an account first (Money › Accounts)');
     return;
   }
-  const st = { rows: [], headers: [], cols: null, items: [], flip: false };
+  const st = { rows: [], headers: [], cols: null, items: [], flip: false, pdf: null };
 
   openDialog({
     title: 'Import from bank file',
     submitLabel: 'Import',
     body: `
-      <p class="muted small">Download a CSV file from your bank or card website, then choose it here. The file stays on this device.</p>
+      <p class="muted small">Download a statement (PDF) or a CSV file from your bank or card website, then choose it here. The file stays on this device.</p>
       <label class="field">Account
         <select name="accountId">${options(accounts, defaultAccountId || accounts[0].id)}</select>
       </label>
-      <label class="field">Bank file (.csv)
-        <input name="file" type="file" accept=".csv,text/csv,text/plain">
+      <label class="field">Bank statement (PDF or CSV)
+        <input name="file" type="file" accept=".pdf,application/pdf,.csv,text/csv,text/plain">
       </label>
       <div data-mapping hidden></div>
       <div data-preview></div>`,
@@ -185,6 +188,12 @@ export function openCsvImport(store, defaultAccountId) {
       const renderMapping = () => {
         const c = st.cols;
         mapping.hidden = false;
+        if (st.pdf) {
+          mapping.innerHTML = `
+            <p class="muted small">Read from a PDF statement. Check the list below; untick anything that isn't a real transaction.</p>
+            <label class="check"><input type="checkbox" name="flip" ${st.flip ? 'checked' : ''}> Money in and money out are swapped</label>`;
+          return;
+        }
         mapping.innerHTML = `
           <details class="csv-cols" ${c.date < 0 || c.desc < 0 || (c.amount < 0 && c.debit < 0 && c.credit < 0) ? 'open' : ''}>
             <summary>Columns in this file</summary>
@@ -202,13 +211,19 @@ export function openCsvImport(store, defaultAccountId) {
 
       const recompute = () => {
         if (!st.cols) return;
+        if (st.pdf) {
+          const acct = store.state.accounts.find((a) => a.id === el.accountId.value);
+          st.rows = pdfRows(st.pdf, acct?.type === 'credit');
+        }
         st.items = buildRows(store.state, st.rows, st.cols, el.accountId.value, st.flip);
         renderPreview();
       };
 
       const renderPreview = () => {
         if (!st.items.length) {
-          preview.innerHTML = '<p class="muted">No transactions found. Check the columns above.</p>';
+          preview.innerHTML = st.pdf
+            ? '<p class="muted">No transactions found in this PDF. Try the CSV download from your bank instead.</p>'
+            : '<p class="muted">No transactions found. Check the columns above.</p>';
           return;
         }
         const n = st.items.filter((x) => x.include).length;
@@ -239,6 +254,28 @@ export function openCsvImport(store, defaultAccountId) {
       el.file.addEventListener('change', async () => {
         const file = el.file.files[0];
         if (!file) return;
+        st.pdf = null;
+        st.flip = false;
+        if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+          mapping.hidden = true;
+          preview.innerHTML = '<p class="muted">Reading statement…</p>';
+          try {
+            st.pdf = await readStatementPdf(await file.arrayBuffer());
+          } catch (err) {
+            st.cols = null;
+            st.rows = [];
+            st.items = [];
+            preview.innerHTML = `<p class="muted">${escapeHtml(err?.name === 'PasswordException'
+              ? 'This PDF is password protected. Download it again without a password, or use the CSV download.'
+              : err?.message?.startsWith('This PDF') ? err.message : 'That PDF could not be read. Try the CSV download from your bank instead.')}</p>`;
+            return;
+          }
+          st.headers = ['Date', 'Description', 'Amount'];
+          st.cols = { ...PDF_COLS };
+          renderMapping();
+          recompute();
+          return;
+        }
         const all = parseCSV(await file.text());
         // Some banks put a few lines of account info above the header row.
         const hIdx = Math.max(0, all.findIndex((r) => r.some((x) => /date/i.test(x)) && r.length >= 3));
@@ -274,7 +311,7 @@ export function openCsvImport(store, defaultAccountId) {
     onSubmit(form) {
       const accountId = form.elements.accountId.value;
       const chosen = st.items.filter((x) => x.include);
-      if (!st.rows.length) return 'Choose a CSV file first.';
+      if (!st.rows.length) return 'Choose a statement file first.';
       if (!chosen.length) return 'Tick at least one transaction to import.';
       const now = new Date().toISOString();
       store.update((d) => {
