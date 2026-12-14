@@ -4,7 +4,7 @@ import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
-import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
+import { guessCategory, guessSource, storeName, renamedPayee, setDirection } from './categorize.js';
 import { readStatementPdf, pdfRows } from './pdfimport.js';
 
 const PDF_COLS = { date: 0, desc: 1, amount: 2, debit: -1, credit: -1 };
@@ -149,21 +149,40 @@ export function buildRows(s, rows, cols, accountId, flip) {
 }
 
 
+// ---------- Fixing earlier imports ----------
+// Transactions already imported from this statement whose money in / money out is the wrong way round.
+export function directionFixes(s, items, accountId) {
+  const pool = items.map((x) => ({ ...x, used: false }));
+  const out = [];
+  for (const t of s.transactions) {
+    if (!t.imported || t.accountId !== accountId || (t.type !== 'expense' && t.type !== 'income')) continue;
+    const same = pool.filter((x) => !x.used && x.date === t.date && Math.abs(x.amount - t.amount) < 0.005);
+    if (!same.length) continue;
+    const x = same.find((y) => y.payee.toLowerCase() === String(t.payee || '').toLowerCase()) || same[0];
+    x.used = true;
+    if (x.type !== t.type) out.push({ t, type: x.type });
+  }
+  return out.sort((a, b) => b.t.date.localeCompare(a.t.date));
+}
+
 // ---------- Dialog ----------
-export function openCsvImport(store, defaultAccountId) {
+// fix: true re-reads a statement that was already imported and corrects money in vs. money out.
+export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
   const s = store.state;
   const accounts = s.accounts.filter((a) => !a.archived);
   if (!accounts.length) {
     toast('Add an account first (Money › Accounts)');
     return;
   }
-  const st = { rows: [], headers: [], cols: null, items: [], flip: false, pdf: null };
+  const st = { rows: [], headers: [], cols: null, items: [], flip: false, pdf: null, fixes: [] };
 
   openDialog({
-    title: 'Import from bank file',
-    submitLabel: 'Import',
+    title: fix ? 'Fix money in and out' : 'Import from bank file',
+    submitLabel: fix ? 'Fix' : 'Import',
     body: `
-      <p class="muted small">Download a statement (PDF) or a CSV file from your bank or card website, then choose it here. The file stays on this device.</p>
+      <p class="muted small">${fix
+        ? 'Choose the account and the same statement you imported before. Anything from it that was filed the wrong way (a withdrawal as a deposit, or the other way round) is corrected and sent back to Review. "-" means money out, "+" means money in.'
+        : 'Download a statement (PDF) or a CSV file from your bank or card website, then choose it here. The file stays on this device.'}</p>
       <label class="field">Account
         <select name="accountId">${options(accounts, defaultAccountId || accounts[0].id)}</select>
       </label>
@@ -220,6 +239,29 @@ export function openCsvImport(store, defaultAccountId) {
       };
 
       const renderPreview = () => {
+        if (fix && st.items.length) {
+          st.fixes = directionFixes(store.state, st.items, el.accountId.value);
+          preview.innerHTML = !st.fixes.length
+            ? '<p class="muted">Everything already imported from this statement is filed the right way. Nothing to fix.</p>'
+            : `
+            <div class="csv-summary"><strong>${st.fixes.length} to fix</strong></div>
+            <div class="csv-list">
+              ${st.fixes.map((f) => `
+                <div class="csv-row">
+                  <div class="csv-main">
+                    <div class="csv-top">
+                      <span class="entry-title">${escapeHtml(f.t.payee || 'No description')}</span>
+                      <span class="amt ${f.type === 'income' ? 'in' : ''}">${f.type === 'income' ? '+' : '&minus;'}${money(f.t.amount)}</span>
+                    </div>
+                    <div class="csv-sub muted small">
+                      ${parseDate(f.t.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      · ${f.type === 'income' ? 'Withdrawal → Deposit' : 'Deposit → Withdrawal'}
+                    </div>
+                  </div>
+                </div>`).join('')}
+            </div>`;
+          return;
+        }
         if (!st.items.length) {
           preview.innerHTML = st.pdf
             ? '<p class="muted">No transactions found in this PDF. Try the CSV download from your bank instead.</p>'
@@ -283,7 +325,9 @@ export function openCsvImport(store, defaultAccountId) {
         st.rows = all.slice(hIdx + 1);
         st.cols = guessColumns(st.headers);
         // Guess the sign: if most amounts are positive on a card, purchases are positive.
-        if (st.cols.amount >= 0) {
+        // A file that prints "+" on money in uses signs the plain way: "-" out, "+" in.
+        const plusSigns = st.cols.amount >= 0 && st.rows.some((r) => /^\s*\+/.test(r[st.cols.amount] || ''));
+        if (st.cols.amount >= 0 && !plusSigns) {
           const nums = st.rows.map((r) => parseAmount(r[st.cols.amount])).filter((x) => x);
           const pos = nums.filter((x) => x > 0).length;
           const acct = store.state.accounts.find((a) => a.id === el.accountId.value);
@@ -310,6 +354,22 @@ export function openCsvImport(store, defaultAccountId) {
     },
     onSubmit(form) {
       const accountId = form.elements.accountId.value;
+      if (fix) {
+        if (!st.rows.length) return 'Choose a statement file first.';
+        if (!st.fixes.length) return undefined;
+        const n = st.fixes.length;
+        store.update((d) => {
+          for (const f of st.fixes) {
+            const t = d.transactions.find((x) => x.id === f.t.id);
+            if (!t) continue;
+            setDirection(d, t, f.type);
+            t.review = true;
+          }
+        });
+        toast(`Fixed ${n} transaction${n === 1 ? '' : 's'}. Check their categories in Review.`);
+        setTimeout(() => { location.hash = '#/money/review'; }, 50);
+        return undefined;
+      }
       const chosen = st.items.filter((x) => x.include);
       if (!st.rows.length) return 'Choose a statement file first.';
       if (!chosen.length) return 'Tick at least one transaction to import.';

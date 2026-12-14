@@ -90,3 +90,16 @@ export function storeName(name) {
   const out = String(name || '').replace(/\.com\b/gi, '').replace(/\s{2,}/g, ' ').trim();
   return out || String(name || '').trim();
 }
+
+// Switch a transaction between withdrawal (expense) and deposit (income), with a fresh
+// category or income source guess. Any split goes, since it belonged to the old direction.
+export function setDirection(s, t, type) {
+  if (t.type === type) return;
+  const g = type === 'expense' ? guessCategory(s, t.payee) : guessSource(s, t.payee);
+  Object.assign(t, {
+    type,
+    category: type === 'expense' ? g.category : null,
+    source: type === 'income' ? g.source : null,
+    guess: g.guess, splits: null, debtId: null,
+  });
+}

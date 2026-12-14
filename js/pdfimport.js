@@ -2,10 +2,11 @@
 // Everything happens on the device: pdf.js (js/vendor) reads the text in the browser.
 // Statements differ from bank to bank, so this looks for lines that start with a date
 // and end with an amount, then works out money in vs. out from (in order):
-// the running balance, the column the amount sits in, the section heading, the amount's sign.
+// the "+" or "-" printed before the amount ("-" = money out, "+" = money in), then the running
+// balance, the column the amount sits in, the section heading.
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const AMOUNT = /^\(?[-–]?\$?[-–]?\d{1,3}(,?\d{3})*\.\d{2}\)?(-|CR)?$/i;
+const AMOUNT = /^\(?[-–−+]?\$?[-–−+]?\d{1,3}(,?\d{3})*\.\d{2}\)?(-|CR)?$/i;
 const SHORT_DATE = /^(\d{1,2})[/-](\d{1,2})([/-](\d{2,4}))?$/;
 const SKIP = /\b(beginning|ending|opening|closing|previous|new|starting|daily|statement|average) balance\b|^total\b|\btotals?\b.*\bfor (this|the) period\b|minimum payment|payment due/i;
 const START_BAL = /\b(beginning|opening|previous|starting) balance\b/i;
@@ -50,10 +51,11 @@ async function readLines(buffer) {
 
 // ---------- Pieces of a line ----------
 function amountValue(t) {
-  const neg = /^\(.*\)$/.test(t) || /[-–]/.test(t);
+  const neg = /^\(.*\)$/.test(t) || /[-–−]/.test(t);
+  const plus = !neg && /\+/.test(t);
   const cr = /CR$/i.test(t);
   const n = Number(t.replace(/CR$/i, '').replace(/[^0-9.]/g, ''));
-  return { n, neg, cr };
+  return { n, neg, plus, cr };
 }
 
 // Words at the end of the line that are amounts: [..., amount, balance]
@@ -65,8 +67,8 @@ function trailingAmounts(tokens) {
     let x = tokens[i].x;
     if (/^CR$/i.test(t) && i > 0 && AMOUNT.test(tokens[i - 1].t)) { i--; t = tokens[i].t + 'CR'; x = tokens[i].x; }
     if (!AMOUNT.test(t)) break;
-    // "$ 12.00" or "- 12.00" split into two words
-    if (i > 0 && /^[-–$]$/.test(tokens[i - 1].t)) { i--; t = tokens[i].t + t; }
+    // "$ 12.00", "- 12.00" or "+ $12.00" split into two words
+    if (i > 0 && /^([-–−+]\$?|\$)$/.test(tokens[i - 1].t)) { i--; t = tokens[i].t + t; }
     out.unshift({ ...amountValue(t), x });
     i--;
   }
@@ -179,18 +181,23 @@ export async function readStatementPdf(buffer) {
 
     entries.push({
       date: isoDate(y, date.mo, date.d), desc, amount: amt.n,
-      balSign, colSign, section, neg: amt.neg, cr: amt.cr,
+      balSign, colSign, section, neg: amt.neg, plus: amt.plus, cr: amt.cr,
     });
   }
-  return { entries, hasNegatives: entries.some((e) => e.neg) };
+  return { entries, hasNegatives: entries.some((e) => e.neg), hasPlus: entries.some((e) => e.plus) };
 }
 
 // Turn the entries into rows the CSV importer understands: [date, description, signed amount].
 // Negative = money out. A running balance goes up with spending on a card, so its sign flips.
+// A printed sign always wins: "-" is money taken out of the account, "+" is money put in.
+// (On a card statement that never prints "+", a "-" is a payment or refund, so it's read as before.)
 export function pdfRows(parsed, isCredit) {
+  const signsMean = !isCredit || parsed.hasPlus;
   return parsed.entries.map((e) => {
     let sign;
-    if (e.balSign) sign = isCredit ? -e.balSign : e.balSign;
+    if (signsMean && e.neg) sign = -1;
+    else if (signsMean && e.plus) sign = 1;
+    else if (e.balSign) sign = isCredit ? -e.balSign : e.balSign;
     else if (e.colSign) sign = e.colSign;
     else if (e.section) sign = e.section;
     else if (e.cr) sign = 1;
