@@ -17,7 +17,6 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ### Your setup (on your phone)
 - [ ] Publish version 3.13: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
-- [ ] Fix the statement you already imported: Money › Review → **Withdrawals and deposits mixed up? Fix them from the statement** → choose the account and the same PDF
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
 - [ ] **Reminder:** look up the Indigo card's interest rate (APR) and add it (Debt › Indigo). Home shows a reminder until it's filled in
