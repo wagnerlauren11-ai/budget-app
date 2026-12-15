@@ -1,11 +1,12 @@
-// Review imported transactions: first by store (one tap per group), then one at a time.
+// Review imported transactions: first by store (one tap per group), then one at a time,
+// then an overview of everything by date with an "Upload all" button. Imports wait in
+// state.imports and don't count anywhere until they're uploaded.
 // Also the "Always file this here?" rule prompt and the split dialog.
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { options } from '../ui.js';
 import { parseDate, round2 } from '../finance.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
-import { openCsvImport } from '../csvimport.js';
 
 const ui = { phase: null, skipped: [], picked: {} };
 
@@ -38,10 +39,11 @@ function groupsOf(s) {
   }).sort((a, b) => b.list.length - a.list.length || b.total - a.total);
 }
 
-export function reviewCount(s) { return toReview(s).length; }
+export function reviewCount(s) { return s.imports.length; }
 
 export function renderReview(s) {
   const all = toReview(s);
+  if (!all.length && s.imports.length) return overviewView(s);
   if (!all.length) {
     ui.phase = null;
     ui.skipped = [];
@@ -51,7 +53,7 @@ export function renderReview(s) {
         <h2>All caught up</h2>
         <p class="muted">Every imported transaction has been checked. New imports show up here.</p>
         <div class="btn-row"><a class="btn secondary" href="#/money/activity">See transactions</a></div>
-        ${fixLink}
+        ${filesLink}
       </section>`;
   }
   const groups = groupsOf(s);
@@ -60,7 +62,7 @@ export function renderReview(s) {
   return ui.phase === 'groups' ? groupsView(s, groups, all) : singleView(s, all, groups);
 }
 
-const fixLink = '<button type="button" class="btn-link small" data-action="fix-statement">Withdrawals and deposits mixed up? Fix them from the statement</button>';
+const filesLink = '<button type="button" class="btn-link small" data-action="bank-files">Bank files: view, rescan or delete</button>';
 
 function groupsView(s, groups, all) {
   const inGroups = groups.reduce((a, g) => a + g.list.length, 0);
@@ -103,14 +105,14 @@ function groupsView(s, groups, all) {
         <button class="btn secondary" type="button" data-action="confirm-all-groups">Confirm all ${inGroups}</button>
         <button class="btn" type="button" data-action="review-single">Next: one at a time (${all.length - inGroups} left)</button>
       </div>
-      ${fixLink}
+      ${filesLink}
     </section>`;
 }
 
 function singleView(s, all, groups) {
   const order = [...all.filter((t) => !ui.skipped.includes(t.id)), ...all.filter((t) => ui.skipped.includes(t.id))];
   const t = order[0];
-  const done = s.transactions.filter((x) => x.imported && !x.review).length;
+  const done = s.imports.filter((x) => !x.review).length;
   const total = done + all.length;
   const picked = ui.picked[t.id] ?? (t.type === 'expense' ? t.category : t.source);
   return `
@@ -142,7 +144,47 @@ function singleView(s, all, groups) {
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
       </div>
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
-      ${fixLink}
+      ${filesLink}
+    </section>`;
+}
+
+// ---------- Overview: everything checked, ready to upload ----------
+function overviewView(s) {
+  const list = [...s.imports].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt?.localeCompare(b.createdAt || '') || 0);
+  const out = round2(list.filter((t) => t.type === 'expense').reduce((a, t) => a + t.amount, 0));
+  const inn = round2(list.filter((t) => t.type === 'income').reduce((a, t) => a + t.amount, 0));
+  return `
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Check and upload</h2>
+          <p class="muted small">${list.length} transaction${list.length === 1 ? '' : 's'} reviewed · ${money(out)} out · ${money(inn)} in. Change anything below, then upload them. Until then they don't count in your budgets or balances.</p>
+        </div>
+      </div>
+      <div class="ov-list">
+        ${list.map((t) => `
+          <div class="ov-row">
+            <div class="ov-top">
+              <span class="ov-name">
+                <strong>${escapeHtml(t.payee || 'No description')}</strong>
+                <span class="muted small block">${dateLabel(t.date)} · ${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${escapeHtml(acctName(s, t.accountId))}</span>
+              </span>
+              <span class="amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
+            </div>
+            <div class="ov-actions">
+              ${t.type === 'expense'
+                ? (t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>`
+                  : `<select data-ov-cat="${t.id}" aria-label="Category for ${escapeHtml(t.payee)}">${options(cats(s), t.category || 'other')}</select>`)
+                : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}</select>`}
+              <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
+            </div>
+          </div>`).join('')}
+      </div>
+      <div class="calc-actions">
+        <button class="btn secondary" type="button" data-action="review-again">Review again</button>
+        <button class="btn" type="button" data-action="upload-all">Upload all ${list.length} transaction${list.length === 1 ? '' : 's'}</button>
+      </div>
+      ${filesLink}
     </section>`;
 }
 
@@ -169,7 +211,7 @@ export function reviewClick(store, btn) {
         for (const g of groups) {
           const sel = document.querySelector(`[data-group-cat="${CSS.escape(g.key)}"]`);
           const cat = sel?.value || g.suggested;
-          for (const t of g.list) Object.assign(st.transactions.find((x) => x.id === t.id), { category: cat, review: false, splits: null });
+          for (const t of g.list) Object.assign(st.imports.find((x) => x.id === t.id), { category: cat, review: false, splits: null });
           if (cat !== g.suggested || g.unsure) changed.push([g.name, cat]);
         }
       });
@@ -188,7 +230,7 @@ export function reviewClick(store, btn) {
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
       return true;
     case 'looks-right': {
-      const t = s.transactions.find((x) => x.id === id);
+      const t = s.imports.find((x) => x.id === id);
       if (t.type === 'income') {
         confirm(store, [id], { source: ui.picked[id] ?? t.source ?? null });
         return false;
@@ -200,16 +242,27 @@ export function reviewClick(store, btn) {
       return false;
     }
     case 'edit-review': {
-      openEdit(store, s.transactions.find((x) => x.id === id));
+      openEdit(store, s.imports.find((x) => x.id === id));
       return false;
     }
-    case 'fix-statement': {
-      openCsvImport(store, undefined, { fix: true });
+    case 'upload-all': {
+      const n = s.imports.length;
+      store.update((st) => {
+        for (const t of st.imports) st.transactions.push({ ...t, review: false });
+        st.imports = [];
+      });
+      ui.phase = null;
+      toast(`Uploaded ${n} transaction${n === 1 ? '' : 's'}. They now count in your budgets and balances.`);
+      return false;
+    }
+    case 'review-again': {
+      store.update((st) => { for (const t of st.imports) t.review = true; });
+      ui.phase = null;
       return false;
     }
     case 'split': {
-      const t = s.transactions.find((x) => x.id === id);
-      openSplit(store, t, { onSaved: () => { delete ui.picked[id]; } });
+      const t = s.imports.find((x) => x.id === id);
+      openSplit(store, t, { collection: 'imports', onSaved: () => { delete ui.picked[id]; } });
       return false;
     }
     default: return null;
@@ -217,6 +270,14 @@ export function reviewClick(store, btn) {
 }
 
 export function reviewChange(store, el) {
+  if (el.dataset.ovCat) {
+    store.update((st) => { const t = st.imports.find((x) => x.id === el.dataset.ovCat); if (t) Object.assign(t, { category: el.value, splits: null }); });
+    return false;
+  }
+  if (el.dataset.ovSrc) {
+    store.update((st) => { const t = st.imports.find((x) => x.id === el.dataset.ovSrc); if (t) t.source = el.value || null; });
+    return false;
+  }
   if (el.dataset.pickSrc) { ui.picked[el.dataset.pickSrc] = el.value || null; return true; }
   if (el.dataset.groupCat) { ui.picked[el.dataset.groupCat] = el.value; return false; }
   return null;
@@ -225,7 +286,7 @@ export function reviewChange(store, el) {
 function confirm(store, ids, patch) {
   store.update((st) => {
     for (const id of ids) {
-      const t = st.transactions.find((x) => x.id === id);
+      const t = st.imports.find((x) => x.id === id);
       if (t) Object.assign(t, patch, { review: false });
     }
   });
@@ -293,7 +354,7 @@ function openEdit(store, t) {
       if (!payee) return 'Enter a name.';
       if (!(amount > 0)) return 'Enter an amount above zero.';
       store.update((st) => {
-        const x = st.transactions.find((y) => y.id === t.id);
+        const x = st.imports.find((y) => y.id === t.id);
         if (!x) return;
         x.payee = payee;
         if (Math.abs(x.amount - amount) > 0.005) { x.amount = amount; x.splits = null; }
@@ -307,7 +368,7 @@ function openEdit(store, t) {
 }
 
 // ---------- Split a charge ----------
-export function openSplit(store, t, { onSaved } = {}) {
+export function openSplit(store, t, { onSaved, collection = 'transactions' } = {}) {
   const s = store.state;
   const parts = t.splits?.length > 1 ? t.splits.map((p) => ({ ...p })) : [{ category: t.category || 'other', amount: t.amount }, { category: '', amount: '' }];
   const row = (p, i) => `
@@ -346,7 +407,7 @@ export function openSplit(store, t, { onSaved } = {}) {
         rows.insertAdjacentHTML('beforeend', row({ category: '', amount: '' }, rows.children.length));
       });
       form.querySelector('[data-unsplit]')?.addEventListener('click', () => {
-        store.patch('transactions', t.id, { splits: null });
+        store.patch(collection, t.id, { splits: null });
         toast('Split removed');
         close();
       });
@@ -359,7 +420,7 @@ export function openSplit(store, t, { onSaved } = {}) {
       const sum = round2(parts2.reduce((a, p) => a + p.amount, 0));
       if (Math.abs(sum - t.amount) > 0.005) return `The parts add up to ${money(sum)}, but the charge is ${money(t.amount)}.`;
       const biggest = [...parts2].sort((a, b) => b.amount - a.amount)[0];
-      store.patch('transactions', t.id, { splits: parts2, category: biggest.category, review: false });
+      store.patch(collection, t.id, { splits: parts2, category: biggest.category, review: false });
       toast('Split saved');
       onSaved?.();
       return undefined;

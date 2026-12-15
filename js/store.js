@@ -32,7 +32,12 @@ export const DEFAULT_CATEGORIES = [
   transactions:  { id, date: 'YYYY-MM-DD', type: 'expense'|'income'|'transfer', amount,
                    accountId, toAccountId, category, source, payee, note,
                    recurringId, dueDate, debtId, goalId, auto,
-                   imported, review (true = waiting in the review list), guess, splits: [{ category, amount }] }
+                   imported, fileId, raw, guess, splits: [{ category, amount }] }
+  imports:       same shape as transactions: imported from a bank file and waiting in Review.
+                 review (true = still to check). They don't count anywhere until "Upload all"
+                 moves them into transactions.
+  bankFiles:     { id, name, kind: 'pdf'|'csv'|'image', accountId, cols, flip, saved, importedAt }
+                 (the file itself is in IndexedDB, see js/filestore.js; saved false = not on this device)
   categories:    { id, name, auto?, archived? }
   budgetHistory: { categoryId: [{ from: 'YYYY-MM', amount }] }
   incomeSources: { id, name }
@@ -83,11 +88,14 @@ function defaultState() {
     reminders: [],
     categoryRules: [],
     payeeNames: [],
+    imports: [],
+    bankFiles: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
-  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules', 'payeeNames'];
+  'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules', 'payeeNames',
+  'imports', 'bankFiles'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Fills in anything missing so older saves and backups keep working as the app grows.

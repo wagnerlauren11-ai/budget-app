@@ -47,7 +47,7 @@ export function renderDashboard(main, store) {
   const reminders = activeReminders(s);
   const remindedApr = new Set(reminders.filter((r) => r.kind === 'account' && r.fields.includes('apr')).map((r) => r.itemId));
   const rateAlerts = noRate.filter((a) => !remindedApr.has(a.id));
-  const toCheck = s.transactions.filter((t) => t.review).length;
+  const toCheck = s.imports.length;
   // Bills due today or earlier: unanswered ones are asked in their own section; ones you said
   // aren't paid yet go under Needs attention.
   const dueNow = duePayments(s);

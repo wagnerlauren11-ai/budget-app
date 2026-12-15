@@ -30,7 +30,7 @@ To check which version you have, scroll to the bottom of **Home** or **Settings*
 - **Add an expense:** tap the green **+** button. The app remembers the category and account you last used for the same store.
 - **Pay a bill:** Bills › tap the bill, check the amount and tap **Save**. Bills set to autopay are recorded for you on their due date.
 - **Track work time:** Time › pick a project › **Start**. Earnings go to the account the project pays into.
-- **Import from your bank:** Money › Activity › **Import bank file**. Download a PDF statement or a CSV from your bank or card website first. PDFs are read on your phone with pdf.js (in `js/vendor`); if one reads oddly, use the CSV instead. Entries already in the app and card payments are left unticked so nothing is counted twice.
+- **Import from your bank:** Money › Activity › **Import bank file**. Download a PDF statement or a CSV from your bank or card website first. PDFs are read on your phone with pdf.js (in `js/vendor`); if one reads oddly, use the CSV instead. Entries already in the app and card payments are left unticked so nothing is counted twice. You can also choose a photo or screenshot of a statement; it's read on your phone with Tesseract (in `js/vendor/ocr`). Imported entries wait in Money › **Review** and only count once you tap **Upload all** at the end. **Bank files** (next to Import) lists every imported file with View, Rescan and Delete; the files stay on your phone and aren't in backups.
 - **Bill reminders:** Settings › **Bill reminders**. Reminders appear when you open the app, and the app icon shows a badge with the number of bills due. (Phones can't wake a web app on a schedule without a server.)
 
 ## Back up your data

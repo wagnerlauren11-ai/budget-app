@@ -28,6 +28,28 @@ const FIXUPS = [
       for (const t of st.transactions) if (t.payee && /\.com\b/i.test(t.payee)) t.payee = storeName(t.payee);
     },
   },
+  {
+    id: 'imports-pending-2026-12',
+    // Imported transactions now wait in Review (not counted) until "Upload all".
+    // Anything imported before bank files were kept is grouped as one "Earlier import".
+    run(st) {
+      const waiting = st.transactions.filter((t) => t.review);
+      st.transactions = st.transactions.filter((t) => !t.review);
+      st.imports = [...(st.imports || []), ...waiting];
+      const earlier = [...st.transactions, ...st.imports].filter((t) => t.imported && !t.fileId);
+      if (!earlier.length) return;
+      const counts = {};
+      for (const t of earlier) counts[t.accountId] = (counts[t.accountId] || 0) + 1;
+      const id = uid();
+      st.bankFiles = st.bankFiles || [];
+      st.bankFiles.push({
+        id, name: 'Earlier import', kind: null, accountId: Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0],
+        cols: null, flip: false, saved: false,
+        importedAt: earlier.map((t) => t.createdAt).filter(Boolean).sort()[0] || new Date().toISOString(),
+      });
+      for (const t of earlier) t.fileId = id;
+    },
+  },
 ];
 
 export function runFixups(store) {

@@ -732,3 +732,15 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .dup-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .dup-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .dup-row .btn { min-height: 34px; padding: 4px 12px; font-size: 0.8125rem; }
+.btn-row.tight { margin-top: 0; gap: 8px; justify-content: flex-end; }
+.file-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.file-row { padding: 12px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.file-row .btn-row { margin-top: 0; gap: 8px; }
+.file-view img, .file-view iframe { width: 100%; border: 1px solid var(--border); border-radius: 10px; }
+.file-view iframe { height: 60vh; background: #fff; }
+.file-view pre { max-height: 60vh; overflow: auto; font-size: 0.75rem; background: var(--surface-2); padding: 10px; border-radius: 10px; white-space: pre-wrap; }
+.ov-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.ov-row { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.ov-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.ov-actions { display: flex; gap: 8px; align-items: center; }
+.ov-actions select { flex: 1; min-width: 0; }

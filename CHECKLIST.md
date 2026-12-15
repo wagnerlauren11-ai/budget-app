@@ -15,7 +15,8 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.12
+- [ ] Publish version 3.13: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
+- [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Fix the statement you already imported: Money › Review → **Withdrawals and deposits mixed up? Fix them from the statement** → choose the account and the same PDF
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -27,6 +28,11 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] Bank files (Money › Activity): see every imported statement, View, Rescan (keep past choices or start fresh) or Delete
+- [x] Imported transactions wait in Review and don't count until **Upload all**
+- [x] End of Review: "Check and upload" overview by date, with category, Edit and Upload all
+- [x] Import a photo or screenshot of a statement (read on the phone)
+- [x] Version 3.13
 - [x] Publish version 3.12 (pull request merged on GitHub)
 - [x] Bank imports follow the sign on each amount: "-" is money out (withdrawal), "+" is money in (deposit)
 - [x] Review: fix an already-imported statement's withdrawals/deposits by choosing the file again
