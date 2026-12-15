@@ -1,0 +1,153 @@
+// Bank files: every statement you imported, with View, Rescan and Delete.
+// (Money › Activity › Bank files, and a link on the Review page.)
+import { openDialog } from './dialog.js';
+import { escapeHtml, toast } from './utils.js';
+import { getFile, deleteFile } from './filestore.js';
+import { rescanFile, keepFile } from './csvimport.js';
+
+const KIND = { pdf: 'PDF statement', csv: 'CSV file', image: 'Photo' };
+const when = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+function counts(s, id) {
+  return {
+    waiting: s.imports.filter((t) => t.fileId === id).length,
+    uploaded: s.transactions.filter((t) => t.fileId === id).length,
+  };
+}
+
+export function openBankFiles(store) {
+  const s = store.state;
+  const files = [...s.bankFiles].sort((a, b) => b.importedAt.localeCompare(a.importedAt));
+  const acct = (id) => s.accounts.find((a) => a.id === id)?.name || 'No account';
+  openDialog({
+    title: 'Bank files',
+    submitLabel: 'Done',
+    cancelLabel: null,
+    body: !files.length
+      ? '<p class="muted">No bank files yet. Use Import bank file to add a statement (PDF, CSV or photo).</p>'
+      : `
+      <p class="muted small">Statements you imported, kept on this device only. Rescan reads a file again: its transactions are removed and come back into Review.</p>
+      <div class="file-list">
+        ${files.map((f) => {
+          const c = counts(s, f.id);
+          return `
+          <div class="file-row">
+            <span>
+              <strong>${escapeHtml(f.name)}</strong>
+              <span class="muted small block">${f.kind ? `${KIND[f.kind]} · ` : ''}${escapeHtml(acct(f.accountId))} · imported ${when(f.importedAt)}</span>
+              <span class="muted small block">${c.waiting ? `${c.waiting} waiting in Review` : ''}${c.waiting && c.uploaded ? ' · ' : ''}${c.uploaded ? `${c.uploaded} uploaded` : ''}${!c.waiting && !c.uploaded ? 'No transactions' : ''}</span>
+              ${f.saved ? '' : '<span class="chip warn">File not saved on this device</span>'}
+            </span>
+            <span class="btn-row">
+              ${f.saved
+                ? `<button type="button" class="btn secondary" data-view="${f.id}">View</button>
+                   <button type="button" class="btn secondary" data-rescan="${f.id}">Rescan</button>`
+                : `<label class="btn secondary">Attach file<input type="file" hidden data-attach="${f.id}" accept=".pdf,application/pdf,.csv,text/csv,text/plain,image/*"></label>`}
+              <button type="button" class="btn danger" data-del="${f.id}">Delete</button>
+            </span>
+          </div>`;
+        }).join('')}
+      </div>`,
+    onOpen(form, close) {
+      form.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.view) { close(); viewFile(store, b.dataset.view); }
+        else if (b.dataset.rescan) { close(); askRescan(store, b.dataset.rescan); }
+        else if (b.dataset.del) { close(); askDelete(store, b.dataset.del); }
+      });
+      form.addEventListener('change', async (e) => {
+        const id = e.target.dataset.attach;
+        const file = e.target.files?.[0];
+        if (!id || !file) return;
+        close();
+        if (await keepFile(store, id, file)) {
+          toast('File attached. You can rescan it now.');
+          openBankFiles(store);
+        } else toast('That file could not be saved on this device.');
+      });
+    },
+    onSubmit: () => undefined,
+  });
+}
+
+async function viewFile(store, id) {
+  const rec = store.state.bankFiles.find((f) => f.id === id);
+  const saved = await getFile(id).catch(() => null);
+  if (!saved) {
+    store.patch('bankFiles', id, { saved: false });
+    toast('This file isn\'t on this device anymore. Attach it again.');
+    openBankFiles(store);
+    return;
+  }
+  const url = URL.createObjectURL(saved.blob);
+  const kind = rec?.kind;
+  const text = kind === 'csv' ? await saved.blob.text() : '';
+  openDialog({
+    title: rec?.name || 'Bank file',
+    submitLabel: 'Back',
+    cancelLabel: null,
+    body: `
+      <div class="file-view">
+        ${kind === 'image' ? `<img src="${url}" alt="${escapeHtml(rec.name)}">`
+          : kind === 'pdf' ? `<iframe src="${url}" title="${escapeHtml(rec.name)}"></iframe>`
+          : `<pre>${escapeHtml(text.slice(0, 20000))}</pre>`}
+      </div>
+      <p><a class="btn-link" href="${url}" target="_blank" rel="noopener" download="${escapeHtml(saved.name || rec?.name || 'bank-file')}">Open or save the file</a></p>`,
+    onSubmit: () => undefined,
+    onClose: () => { setTimeout(() => URL.revokeObjectURL(url), 60000); openBankFiles(store); },
+  });
+}
+
+function askRescan(store, id) {
+  const rec = store.state.bankFiles.find((f) => f.id === id);
+  const c = counts(store.state, id);
+  const n = c.waiting + c.uploaded;
+  openDialog({
+    title: `Rescan ${rec.name}?`,
+    submitLabel: 'Rescan',
+    body: `
+      <p class="muted">${n ? `The ${n} transaction${n === 1 ? '' : 's'} from this file ${n === 1 ? 'is' : 'are'} removed and the file is read again. ` : 'The file is read again. '}Everything from it goes back into Review${c.uploaded ? ', and stops counting in your budgets until you upload it again' : ''}.</p>
+      <label class="check"><input type="radio" name="keep" value="1" checked> Keep the names, categories and splits I chose before</label>
+      <label class="check"><input type="radio" name="keep" value="0"> Start fresh with new guesses</label>`,
+    onSubmit(form) {
+      const keep = form.elements.keep.value === '1';
+      toast('Rescanning…');
+      rescanFile(store, id, keep).then((count) => {
+        toast(`Read ${count} transaction${count === 1 ? '' : 's'} from the file. Review them now.`);
+        location.hash = '#/money/review';
+      }).catch((err) => toast(err.message || 'The file could not be read.'));
+      return undefined;
+    },
+  });
+}
+
+function askDelete(store, id) {
+  const rec = store.state.bankFiles.find((f) => f.id === id);
+  const c = counts(store.state, id);
+  const n = c.waiting + c.uploaded;
+  openDialog({
+    title: `Delete ${rec.name}?`,
+    submitLabel: 'Delete',
+    body: `
+      <p class="muted">The file is removed from this device.</p>
+      ${n ? `<label class="check"><input type="checkbox" name="txs" checked> Also delete the ${n} transaction${n === 1 ? '' : 's'} from this file${c.uploaded ? ` (${c.uploaded} already uploaded)` : ''}</label>` : ''}`,
+    onSubmit(form) {
+      const txs = form.elements.txs?.checked;
+      store.update((d) => {
+        d.bankFiles = d.bankFiles.filter((f) => f.id !== id);
+        if (txs) {
+          d.transactions = d.transactions.filter((t) => t.fileId !== id);
+          d.imports = d.imports.filter((t) => t.fileId !== id);
+        } else {
+          for (const t of d.transactions) if (t.fileId === id) delete t.fileId;
+          // Waiting ones are kept and still need uploading.
+          for (const t of d.imports) if (t.fileId === id) delete t.fileId;
+        }
+      });
+      deleteFile(id).catch(() => {});
+      toast(txs && n ? `Deleted the file and ${n} transaction${n === 1 ? '' : 's'}` : 'File deleted');
+      return undefined;
+    },
+  });
+}

@@ -1,11 +1,14 @@
-// Import transactions from a bank or card statement: a PDF statement or a CSV download.
-// Everything happens on the device: the file is read in the browser and never uploaded.
+// Import transactions from a bank or card statement: a PDF statement, a CSV download, or a
+// photo/screenshot. Everything happens on the device: the file is read in the browser and never
+// uploaded. The file is kept on the device (js/filestore.js) so it can be viewed or rescanned.
 import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
-import { guessCategory, guessSource, storeName, renamedPayee, setDirection } from './categorize.js';
+import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
 import { readStatementPdf, pdfRows } from './pdfimport.js';
+import { readStatementImage } from './ocrimport.js';
+import { saveFile, getFile } from './filestore.js';
 
 const PDF_COLS = { date: 0, desc: 1, amount: 2, debit: -1, credit: -1 };
 
@@ -112,6 +115,7 @@ export function cleanPayee(v) {
 export function buildRows(s, rows, cols, accountId, flip) {
   const acct = s.accounts.find((a) => a.id === accountId);
   const isCredit = acct?.type === 'credit';
+  const existing = [...s.transactions, ...(s.imports || [])];
   const out = [];
   for (const r of rows) {
     const date = parseAnyDate(r[cols.date]);
@@ -131,7 +135,7 @@ export function buildRows(s, rows, cols, accountId, flip) {
     const type = amt < 0 ? 'expense' : 'income';
     const amount = Math.round(Math.abs(amt) * 100) / 100;
     const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee);
-    const dup = s.transactions.some((t) => (t.accountId === accountId || t.toAccountId === accountId)
+    const dup = existing.some((t) => (t.accountId === accountId || t.toAccountId === accountId)
       && Math.abs(t.amount - amount) < 0.005
       && Math.abs(parseDate(t.date) - parseDate(date)) <= 3 * 86400000);
     // Money coming onto a credit card is usually a payment you already logged as a transfer.
@@ -148,46 +152,137 @@ export function buildRows(s, rows, cols, accountId, flip) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
+// A row from buildRows as a transaction waiting in Review.
+function newImport(x, accountId, fileId, now) {
+  return {
+    id: uid(), type: x.type, amount: x.amount, date: x.date, accountId,
+    payee: x.payee, raw: x.raw, note: '', category: x.category, source: x.source,
+    toAccountId: null, debtId: null, goalId: null, recurringId: null, dueDate: null,
+    imported: true, fileId, review: true, guess: x.guess, createdAt: now,
+  };
+}
 
-// ---------- Fixing earlier imports ----------
-// Transactions already imported from this statement whose money in / money out is the wrong way round.
-export function directionFixes(s, items, accountId) {
-  const pool = items.map((x) => ({ ...x, used: false }));
-  const out = [];
-  for (const t of s.transactions) {
-    if (!t.imported || t.accountId !== accountId || (t.type !== 'expense' && t.type !== 'income')) continue;
-    const same = pool.filter((x) => !x.used && x.date === t.date && Math.abs(x.amount - t.amount) < 0.005);
-    if (!same.length) continue;
-    const x = same.find((y) => y.payee.toLowerCase() === String(t.payee || '').toLowerCase()) || same[0];
-    x.used = true;
-    if (x.type !== t.type) out.push({ t, type: x.type });
+// ---------- Reading a file ----------
+export function fileKind(file) {
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return 'pdf';
+  if (/^image\//.test(file.type) || /\.(jpe?g|png|heic|heif|webp|gif|bmp)$/i.test(file.name)) return 'image';
+  return 'csv';
+}
+
+// { kind, headers, cols, flip, rows (CSV) or parsed (PDF/photo) }
+export async function readBankFile(file, isCredit) {
+  const kind = fileKind(file);
+  if (kind !== 'csv') {
+    let parsed;
+    try {
+      parsed = kind === 'pdf' ? await readStatementPdf(await file.arrayBuffer()) : await readStatementImage(file);
+    } catch (err) {
+      if (err?.name === 'PasswordException') throw new Error('This PDF is password protected. Download it again without a password, or use the CSV download.');
+      if (/^(This PDF|No text|The photo reader)/.test(err?.message || '')) throw err;
+      throw new Error(kind === 'pdf' ? 'That PDF could not be read. Try the CSV download from your bank instead.' : 'That photo could not be read. Try a sharper picture or a screenshot.');
+    }
+    return { kind, parsed, headers: ['Date', 'Description', 'Amount'], cols: { ...PDF_COLS }, flip: false };
   }
-  return out.sort((a, b) => b.t.date.localeCompare(a.t.date));
+  const all = parseCSV(await file.text());
+  // Some banks put a few lines of account info above the header row.
+  const hIdx = Math.max(0, all.findIndex((r) => r.some((x) => /date/i.test(x)) && r.length >= 3));
+  const headers = all[hIdx] || [];
+  const rows = all.slice(hIdx + 1);
+  const cols = guessColumns(headers);
+  let flip = false;
+  // A file that prints "+" on money in uses signs the plain way: "-" out, "+" in.
+  const plusSigns = cols.amount >= 0 && rows.some((r) => /^\s*\+/.test(r[cols.amount] || ''));
+  // Otherwise guess: if most amounts are positive on a card, purchases are positive.
+  if (cols.amount >= 0 && !plusSigns) {
+    const nums = rows.map((r) => parseAmount(r[cols.amount])).filter((x) => x);
+    const pos = nums.filter((x) => x > 0).length;
+    flip = isCredit ? pos >= nums.length / 2 : pos > nums.length * 0.8;
+  }
+  return { kind, headers, rows, cols, flip };
+}
+
+const rowsOf = (prep, isCredit) => (prep.parsed ? pdfRows(prep.parsed, isCredit) : prep.rows);
+const isCreditAcct = (s, id) => s.accounts.find((a) => a.id === id)?.type === 'credit';
+
+// ---------- Rescanning a saved file ----------
+// Removes every transaction that came from the file and reads it again; they all go back to Review.
+// keep: start each one with the name, category and split chosen before (same date and amount).
+export async function rescanFile(store, fileId, keep) {
+  const s = store.state;
+  const rec = s.bankFiles.find((f) => f.id === fileId);
+  const saved = rec && await getFile(rec.id);
+  if (!saved) throw new Error('This file isn\'t saved on this device. Attach it again first.');
+  const file = new File([saved.blob], saved.name || rec.name, { type: saved.type || '' });
+  const isCredit = isCreditAcct(s, rec.accountId);
+  const prep = await readBankFile(file, isCredit);
+  const cols = prep.kind === 'csv' && rec.cols ? rec.cols : prep.cols;
+  const flip = rec.flip ?? prep.flip;
+  const mine = (t) => t.fileId === rec.id;
+  const old = [...s.transactions, ...s.imports].filter(mine);
+  const base = { ...s, transactions: s.transactions.filter((t) => !mine(t)), imports: s.imports.filter((t) => !mine(t)) };
+  const items = buildRows(base, rowsOf(prep, isCredit), cols, rec.accountId, flip).filter((x) => x.include);
+  const now = new Date().toISOString();
+  store.update((d) => {
+    d.transactions = d.transactions.filter((t) => !mine(t));
+    d.imports = d.imports.filter((t) => !mine(t));
+    const pool = [...old];
+    for (const x of items) {
+      const t = newImport(x, rec.accountId, rec.id, now);
+      if (keep) {
+        const same = pool.filter((o) => o.date === t.date && Math.abs(o.amount - t.amount) < 0.005);
+        const o = same.find((y) => y.raw && y.raw === t.raw) || same.find((y) => y.type === t.type) || same[0];
+        if (o) {
+          pool.splice(pool.indexOf(o), 1);
+          t.payee = o.payee;
+          if (o.type === t.type) {
+            Object.assign(t, { category: o.category, source: o.source, splits: o.splits || null, note: o.note || '' });
+            if (!o.review) t.guess = 'history';
+          }
+        }
+      }
+      d.imports.push(t);
+    }
+    const r = d.bankFiles.find((f) => f.id === rec.id);
+    if (r) r.rescannedAt = now;
+  });
+  return items.length;
+}
+
+// Save a file for a bank file record (new imports, or attaching one to an earlier import).
+export async function keepFile(store, fileId, file) {
+  try {
+    await saveFile(fileId, file);
+    store.update((d) => {
+      const r = d.bankFiles.find((f) => f.id === fileId);
+      if (r) Object.assign(r, { saved: true, name: r.saved ? r.name : file.name || r.name, kind: fileKind(file) });
+    });
+    return true;
+  } catch (err) {
+    console.error('Could not keep the file', err);
+    return false;
+  }
 }
 
 // ---------- Dialog ----------
-// fix: true re-reads a statement that was already imported and corrects money in vs. money out.
-export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
+export function openCsvImport(store, defaultAccountId) {
   const s = store.state;
   const accounts = s.accounts.filter((a) => !a.archived);
   if (!accounts.length) {
     toast('Add an account first (Money › Accounts)');
     return;
   }
-  const st = { rows: [], headers: [], cols: null, items: [], flip: false, pdf: null, fixes: [] };
+  const st = { prep: null, file: null, rows: [], headers: [], cols: null, items: [], flip: false };
 
   openDialog({
-    title: fix ? 'Fix money in and out' : 'Import from bank file',
-    submitLabel: fix ? 'Fix' : 'Import',
+    title: 'Import from bank file',
+    submitLabel: 'Import',
     body: `
-      <p class="muted small">${fix
-        ? 'Choose the account and the same statement you imported before. Anything from it that was filed the wrong way (a withdrawal as a deposit, or the other way round) is corrected and sent back to Review. "-" means money out, "+" means money in.'
-        : 'Download a statement (PDF) or a CSV file from your bank or card website, then choose it here. The file stays on this device.'}</p>
+      <p class="muted small">Choose a statement (PDF), a CSV download from your bank or card website, or a photo or screenshot of a statement. The file stays on this device.</p>
       <label class="field">Account
         <select name="accountId">${options(accounts, defaultAccountId || accounts[0].id)}</select>
       </label>
-      <label class="field">Bank statement (PDF or CSV)
-        <input name="file" type="file" accept=".pdf,application/pdf,.csv,text/csv,text/plain">
+      <label class="field">Bank statement (PDF, CSV or photo)
+        <input name="file" type="file" accept=".pdf,application/pdf,.csv,text/csv,text/plain,image/*">
       </label>
       <div data-mapping hidden></div>
       <div data-preview></div>`,
@@ -207,9 +302,9 @@ export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
       const renderMapping = () => {
         const c = st.cols;
         mapping.hidden = false;
-        if (st.pdf) {
+        if (st.prep.parsed) {
           mapping.innerHTML = `
-            <p class="muted small">Read from a PDF statement. Check the list below; untick anything that isn't a real transaction.</p>
+            <p class="muted small">Read from a ${st.prep.kind === 'pdf' ? 'PDF statement' : 'photo'}. Check the list below; untick anything that isn't a real transaction.</p>
             <label class="check"><input type="checkbox" name="flip" ${st.flip ? 'checked' : ''}> Money in and money out are swapped</label>`;
           return;
         }
@@ -229,42 +324,16 @@ export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
       };
 
       const recompute = () => {
-        if (!st.cols) return;
-        if (st.pdf) {
-          const acct = store.state.accounts.find((a) => a.id === el.accountId.value);
-          st.rows = pdfRows(st.pdf, acct?.type === 'credit');
-        }
+        if (!st.prep) return;
+        st.rows = rowsOf(st.prep, isCreditAcct(store.state, el.accountId.value));
         st.items = buildRows(store.state, st.rows, st.cols, el.accountId.value, st.flip);
         renderPreview();
       };
 
       const renderPreview = () => {
-        if (fix && st.items.length) {
-          st.fixes = directionFixes(store.state, st.items, el.accountId.value);
-          preview.innerHTML = !st.fixes.length
-            ? '<p class="muted">Everything already imported from this statement is filed the right way. Nothing to fix.</p>'
-            : `
-            <div class="csv-summary"><strong>${st.fixes.length} to fix</strong></div>
-            <div class="csv-list">
-              ${st.fixes.map((f) => `
-                <div class="csv-row">
-                  <div class="csv-main">
-                    <div class="csv-top">
-                      <span class="entry-title">${escapeHtml(f.t.payee || 'No description')}</span>
-                      <span class="amt ${f.type === 'income' ? 'in' : ''}">${f.type === 'income' ? '+' : '&minus;'}${money(f.t.amount)}</span>
-                    </div>
-                    <div class="csv-sub muted small">
-                      ${parseDate(f.t.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                      · ${f.type === 'income' ? 'Withdrawal → Deposit' : 'Deposit → Withdrawal'}
-                    </div>
-                  </div>
-                </div>`).join('')}
-            </div>`;
-          return;
-        }
         if (!st.items.length) {
-          preview.innerHTML = st.pdf
-            ? '<p class="muted">No transactions found in this PDF. Try the CSV download from your bank instead.</p>'
+          preview.innerHTML = st.prep.parsed
+            ? `<p class="muted">No transactions found in this ${st.prep.kind === 'pdf' ? 'PDF' : 'photo'}. Try the CSV download from your bank instead.</p>`
             : '<p class="muted">No transactions found. Check the columns above.</p>';
           return;
         }
@@ -296,43 +365,23 @@ export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
       el.file.addEventListener('change', async () => {
         const file = el.file.files[0];
         if (!file) return;
-        st.pdf = null;
-        st.flip = false;
-        if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
-          mapping.hidden = true;
-          preview.innerHTML = '<p class="muted">Reading statement…</p>';
-          try {
-            st.pdf = await readStatementPdf(await file.arrayBuffer());
-          } catch (err) {
-            st.cols = null;
-            st.rows = [];
-            st.items = [];
-            preview.innerHTML = `<p class="muted">${escapeHtml(err?.name === 'PasswordException'
-              ? 'This PDF is password protected. Download it again without a password, or use the CSV download.'
-              : err?.message?.startsWith('This PDF') ? err.message : 'That PDF could not be read. Try the CSV download from your bank instead.')}</p>`;
-            return;
-          }
-          st.headers = ['Date', 'Description', 'Amount'];
-          st.cols = { ...PDF_COLS };
-          renderMapping();
-          recompute();
+        st.prep = null;
+        st.file = null;
+        st.rows = [];
+        st.items = [];
+        mapping.hidden = true;
+        const kind = fileKind(file);
+        preview.innerHTML = kind === 'csv' ? '' : `<p class="muted">${kind === 'pdf' ? 'Reading statement…' : 'Reading photo… this can take up to a minute.'}</p>`;
+        try {
+          st.prep = await readBankFile(file, isCreditAcct(store.state, el.accountId.value));
+        } catch (err) {
+          preview.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
           return;
         }
-        const all = parseCSV(await file.text());
-        // Some banks put a few lines of account info above the header row.
-        const hIdx = Math.max(0, all.findIndex((r) => r.some((x) => /date/i.test(x)) && r.length >= 3));
-        st.headers = all[hIdx] || [];
-        st.rows = all.slice(hIdx + 1);
-        st.cols = guessColumns(st.headers);
-        // Guess the sign: if most amounts are positive on a card, purchases are positive.
-        // A file that prints "+" on money in uses signs the plain way: "-" out, "+" in.
-        const plusSigns = st.cols.amount >= 0 && st.rows.some((r) => /^\s*\+/.test(r[st.cols.amount] || ''));
-        if (st.cols.amount >= 0 && !plusSigns) {
-          const nums = st.rows.map((r) => parseAmount(r[st.cols.amount])).filter((x) => x);
-          const pos = nums.filter((x) => x > 0).length;
-          const acct = store.state.accounts.find((a) => a.id === el.accountId.value);
-          st.flip = acct?.type === 'credit' ? pos >= nums.length / 2 : pos > nums.length * 0.8;
-        }
+        st.file = file;
+        st.headers = st.prep.headers;
+        st.cols = st.prep.cols;
+        st.flip = st.prep.flip;
         renderMapping();
         recompute();
       });
@@ -354,36 +403,19 @@ export function openCsvImport(store, defaultAccountId, { fix = false } = {}) {
     },
     onSubmit(form) {
       const accountId = form.elements.accountId.value;
-      if (fix) {
-        if (!st.rows.length) return 'Choose a statement file first.';
-        if (!st.fixes.length) return undefined;
-        const n = st.fixes.length;
-        store.update((d) => {
-          for (const f of st.fixes) {
-            const t = d.transactions.find((x) => x.id === f.t.id);
-            if (!t) continue;
-            setDirection(d, t, f.type);
-            t.review = true;
-          }
-        });
-        toast(`Fixed ${n} transaction${n === 1 ? '' : 's'}. Check their categories in Review.`);
-        setTimeout(() => { location.hash = '#/money/review'; }, 50);
-        return undefined;
-      }
       const chosen = st.items.filter((x) => x.include);
-      if (!st.rows.length) return 'Choose a statement file first.';
+      if (!st.file) return 'Choose a statement file first.';
       if (!chosen.length) return 'Tick at least one transaction to import.';
       const now = new Date().toISOString();
+      const fileId = uid();
       store.update((d) => {
-        for (const x of chosen) {
-          d.transactions.push({
-            id: uid(), type: x.type, amount: x.amount, date: x.date, accountId,
-            payee: x.payee, note: '', category: x.category, source: x.source,
-            toAccountId: null, debtId: null, goalId: null, recurringId: null, dueDate: null,
-            imported: true, review: true, guess: x.guess, createdAt: now,
-          });
-        }
+        d.bankFiles.push({
+          id: fileId, name: st.file.name || 'Bank file', kind: st.prep.kind, accountId,
+          cols: { ...st.cols }, flip: st.flip, saved: false, importedAt: now,
+        });
+        for (const x of chosen) d.imports.push(newImport(x, accountId, fileId, now));
       });
+      keepFile(store, fileId, st.file);
       toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}. Now check their categories.`);
       setTimeout(() => { location.hash = '#/money/review'; }, 50);
       return undefined;

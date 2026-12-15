@@ -9,6 +9,7 @@ import { duplicateIds, reviewDuplicates } from '../attention.js';
 import { renderReview, reviewCount, reviewClick, reviewChange } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
+import { openBankFiles } from '../bankfiles.js';
 import { inRange } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary, cardsByUsed,
@@ -146,7 +147,10 @@ function activity(s) {
     <section class="card">
       <div class="card-head">
         <h2>Transactions</h2>
-        <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
+        <span class="btn-row tight">
+          <button class="btn secondary small-btn" type="button" data-action="bank-files">Bank files</button>
+          <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
+        </span>
       </div>
       <div id="tx-list">${txList(s)}</div>
     </section>
@@ -653,6 +657,7 @@ function bind(main, store, tab) {
       case 'month-next': ui.month = shiftMonth(ui.month, 1); return rerender();
       case 'month-today': ui.month = monthKey(new Date()); return rerender();
       case 'import-csv': return openCsvImport(store, ui.account !== 'all' ? ui.account : undefined);
+      case 'bank-files': return openBankFiles(store);
       case 'add-account': return accountDialog(store);
       case 'edit-account': return accountDialog(store, s.accounts.find((a) => a.id === id));
       case 'transfer': return openTransactionDialog(store, { preset: { type: 'transfer' } });

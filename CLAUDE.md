@@ -2,6 +2,7 @@
 
 ## How to ask the user questions
 - Ask **one question at a time**, always as **multiple choice** (use the AskUserQuestion tool), with a recommended option first when there is one.
+- Before building a new feature, ask about anything unclear in the request and offer suggestions (one question at a time, as above), then build it.
 - Keep a record of where a question session left off in `REVIEW.md` (gitignored, never committed). If the conversation detours to another topic, return to the next unanswered question in `REVIEW.md` afterward.
 
 ## Project rules

@@ -76,7 +76,7 @@ export function storeKey(payee) {
   return words[0].length <= 3 && words[1] ? `${words[0]} ${words[1]}` : words[0];
 }
 
-export const toReview = (s) => s.transactions.filter((t) => t.review);
+export const toReview = (s) => (s.imports || []).filter((t) => t.review);
 
 // The name you chose for a store, if you renamed it ("Amzn Mktp" -> "Amazon").
 export function renamedPayee(s, name) {

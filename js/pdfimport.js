@@ -123,10 +123,12 @@ function isoDate(y, mo, d) {
 // ---------- Reading the statement ----------
 // Returns { entries, hasNegatives } where each entry has a sign hint (+1 in, -1 out, 0 unknown).
 export async function readStatementPdf(buffer) {
-  const lines = await readLines(buffer);
-  if (!lines.some((l) => l.tokens.length)) {
-    throw new Error('This PDF has no readable text (it may be a scanned picture). Try the CSV download instead.');
-  }
+  return parseStatementLines(await readLines(buffer));
+}
+
+// lines: [{ tokens: [{ t: word, x }], text }] from a PDF or a photo.
+export function parseStatementLines(lines, emptyMessage = 'This PDF has no readable text (it may be a scanned picture). Choose it as a photo instead, or use the CSV download.') {
+  if (!lines.some((l) => l.tokens.length)) throw new Error(emptyMessage);
   const end = statementEnd(lines);
   const entries = [];
   let section = 0;
