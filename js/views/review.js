@@ -107,7 +107,7 @@ function groupsView(s, groups, all) {
               ${g.unsure ? '<span class="chip warn">Check this</span>' : ''}
             </div>
             <div class="group-actions">
-              <select data-group-cat="${escapeHtml(g.key)}" aria-label="Category for ${escapeHtml(g.name)}">${options(cats(s), ui.picked[g.key] || g.suggested)}</select>
+              <select data-group-cat="${escapeHtml(g.key)}" aria-label="Category for ${escapeHtml(g.name)}">${options(cats(s), ui.picked[g.key] || g.suggested)}<option value="__new">+ Add new category…</option></select>
               <button class="btn" type="button" data-action="confirm-group" data-key="${escapeHtml(g.key)}">Confirm</button>
             </div>
             ${linkable(ui.picked[g.key] || g.suggested) ? linkFields(s, g.list[0], ui.picked[g.key] || g.suggested, groupLinkId(g), null, `data-group-link="${escapeHtml(g.key)}"`, null) : ''}
@@ -463,7 +463,16 @@ export function reviewChange(store, el) {
     return false;
   }
   if (el.dataset.pickSrc) { ui.picked[el.dataset.pickSrc] = el.value || null; return true; }
-  if (el.dataset.groupCat) { ui.picked[el.dataset.groupCat] = el.value; delete ui.groupLink[el.dataset.groupCat]; return true; }
+  if (el.dataset.groupCat) {
+    const key = el.dataset.groupCat;
+    if (el.value === '__new') {
+      openFixer('category', store, null, { onSaved: (cid) => { ui.picked[key] = cid; delete ui.groupLink[key]; store.update(() => {}); } });
+      return true; // back to the current choice until the new one is saved
+    }
+    ui.picked[key] = el.value;
+    delete ui.groupLink[key];
+    return true;
+  }
   return null;
 }
 
