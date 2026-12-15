@@ -12,12 +12,11 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 ## To Do
 
-### Next update (waiting for more requests)
-- [ ] Version line uses Eastern time (South Carolina): 3.13 shows 5:41 AM, but it was really 12:41 AM
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
+- [ ] Publish version 3.14: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -29,6 +28,12 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] Review: after picking Bills, Subscriptions or Debt payments, choose which one (and which due date); it counts as paid once uploaded, so no "Has this been paid?" question
+- [x] A bill only counts as paid once payments for that due date add up to its amount ("$X paid so far" on Bills)
+- [x] Paying a credit card from the Debt list is recorded as a card payment, so the card balance and payoff ring go down
+- [x] Imports pre-select a matching bill, subscription or debt with "Check this"
+- [x] Version times use Eastern time (South Carolina)
+- [x] Version 3.14
 - [x] Publish version 3.13 (pull request merged; showing on the phone)
 - [x] Bank files (Money › Activity): see every imported statement, View, Rescan (keep past choices or start fresh) or Delete
 - [x] Imported transactions wait in Review and don't count until **Upload all**

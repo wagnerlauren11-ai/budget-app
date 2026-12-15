@@ -8,6 +8,7 @@ import { parseDate } from './finance.js';
 import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
 import { readStatementPdf, pdfRows } from './pdfimport.js';
 import { readStatementImage } from './ocrimport.js';
+import { suggestLink, applyLink } from './paylink.js';
 import { saveFile, getFile } from './filestore.js';
 
 const PDF_COLS = { date: 0, desc: 1, amount: 2, debit: -1, credit: -1 };
@@ -162,6 +163,15 @@ function newImport(x, accountId, fileId, now) {
   };
 }
 
+// Pre-select the bill, subscription or debt a payment looks like (shown with "Check this").
+function autoLink(s, t) {
+  const g = suggestLink(s, t);
+  if (!g || (t.guess === 'rule' && t.category !== g.cat)) return;
+  t.category = g.cat;
+  applyLink(s, t, g.cat, g.id, null);
+  if (t.guess !== 'rule') t.guess = 'keyword';
+}
+
 // ---------- Reading a file ----------
 export function fileKind(file) {
   if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return 'pdf';
@@ -234,12 +244,15 @@ export async function rescanFile(store, fileId, keep) {
         if (o) {
           pool.splice(pool.indexOf(o), 1);
           t.payee = o.payee;
-          if (o.type === t.type) {
+          if (o.type === t.type || (o.type === 'transfer' && t.type === 'expense')) {
             Object.assign(t, { category: o.category, source: o.source, splits: o.splits || null, note: o.note || '' });
             if (!o.review) t.guess = 'history';
-          }
-        }
-      }
+            // The bill, subscription or debt it paid (an uploaded card payment is a transfer now).
+            if (o.type === 'transfer' || o.cardId) Object.assign(t, { category: 'debt', cardId: o.cardId || o.toAccountId });
+            else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
+          } else autoLink(d, t);
+        } else autoLink(d, t);
+      } else autoLink(d, t);
       d.imports.push(t);
     }
     const r = d.bankFiles.find((f) => f.id === rec.id);
@@ -413,7 +426,11 @@ export function openCsvImport(store, defaultAccountId) {
           id: fileId, name: st.file.name || 'Bank file', kind: st.prep.kind, accountId,
           cols: { ...st.cols }, flip: st.flip, saved: false, importedAt: now,
         });
-        for (const x of chosen) d.imports.push(newImport(x, accountId, fileId, now));
+        for (const x of [...chosen].sort((a, b) => a.date.localeCompare(b.date))) {
+          const t = newImport(x, accountId, fileId, now);
+          autoLink(d, t);
+          d.imports.push(t);
+        }
       });
       keepFile(store, fileId, st.file);
       toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}. Now check their categories.`);

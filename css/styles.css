@@ -744,3 +744,5 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .ov-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .ov-actions { display: flex; gap: 8px; align-items: center; }
 .ov-actions select { flex: 1; min-width: 0; }
+.link-field { margin-top: 10px; }
+.ov-link .link-field:first-child { margin-top: 0; }
