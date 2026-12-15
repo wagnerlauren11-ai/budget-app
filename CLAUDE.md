@@ -8,7 +8,7 @@
 ## Project rules
 - Plain HTML/CSS/JS, no build step. Hosted on GitHub Pages (public repo): never commit personal financial data.
 - Keep `CHECKLIST.md` current: check off finished tasks and move them to **Completed**.
-- **Updates are batched.** Build each requested change right away, but list it under **Next update** at the top of `CHECKLIST.md` instead of publishing it. When the user says **"send update"**, publish everything on that list as one update: bump the version once, push, open one pull request, give the step-by-step merge instructions, then move the items to **Completed**.
+- **Updates are batched.** Build each requested change right away, but list it under **Next update** at the top of `CHECKLIST.md` instead of publishing it, numbered in the order the requests were discussed (1, 2, 3…), with ✅ once built. When the user says **"send update"**, publish everything on that list as one update: bump the version once, push, open one pull request, give the step-by-step merge instructions, then move the items to **Completed**.
 - The user publishes by merging the pull request on GitHub (or clicking **Push origin** in GitHub Desktop).
 - Whenever the user has to do something on GitHub (website or GitHub Desktop), give numbered step-by-step instructions: what to open, which button to click, and what they should see.
 - **Keep going through the checklist on your own:** when a task is done (or a conversation ends), move straight to the next unchecked To Do item without waiting to be told. Skip items only the user can do on their phone; remind them of those instead.
