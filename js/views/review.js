@@ -152,16 +152,14 @@ function singleView(s, all, groups) {
         <span class="review-payee">${escapeHtml(t.payee || 'No description')}</span>
         <span class="review-amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
         <span class="muted small">${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span>
+        ${rawLine(t)}
         ${isUnsure(t) && t.type === 'expense' && !linkLabel(s, t) ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
         ${linkLabel(s, t) && isUnsure(t) ? `<span class="chip warn">Check this: ${linkLabel(s, t)}</span>` : ''}
         ${t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>` : ''}
       </div>
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
-        <div class="cat-pills" role="radiogroup" aria-label="Category">
-          ${cats(s).map((c) => `<button type="button" class="cat-pill${c.id === picked && !t.splits ? ' active' : ''}" role="radio" aria-checked="${c.id === picked && !t.splits}" data-action="pick-cat" data-id="${t.id}" data-cat="${c.id}">${escapeHtml(c.name)}</button>`).join('')}
-        </div>
-        ${linkable(picked) && !t.splits ? linkFields(s, t, picked, currentLink(t, picked).linkId, currentLink(t, picked).due, `data-link="${t.id}"`, `data-due="${t.id}"`) : ''}` : `
+        ${categoryList(s, t, picked)}` : `
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}</select>
         </label>`}
@@ -196,6 +194,7 @@ function overviewView(s) {
               <span class="ov-name">
                 <strong>${escapeHtml(t.payee || 'No description')}</strong>
                 <span class="muted small block">${dateLabel(t.date)} · ${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${escapeHtml(acctName(s, t.accountId))}</span>
+                ${rawLine(t)}
               </span>
               <span class="amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
             </div>
@@ -238,6 +237,58 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
       <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
     </label>
     ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}` : ''}`;
+}
+
+// The description exactly as the bank file had it.
+const rawLine = (t) => (t.raw ? `<span class="raw-desc muted small">On the bank file: ${escapeHtml(t.raw)}</span>` : '');
+
+// The due date choice for a picked bill or subscription.
+function dueBlock(s, t, linkId, due, dueAttr) {
+  const item = s.recurring.find((r) => r.id === linkId);
+  const dates = item ? dueDates(s, linkId, t) : [];
+  if (!dates.length) return '';
+  const chosen = due || bestDueDate(s, linkId, t);
+  return `
+    <label class="field link-field">Due date this pays
+      <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
+    </label>
+    ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}`;
+}
+
+// Categories as a list. Bills, Subscriptions and Debt payments have an arrow and open to
+// show your bills, subscriptions or debts underneath.
+function categoryList(s, t, picked) {
+  const on = (id) => id === picked && !t.splits;
+  const L = currentLink(t, picked);
+  // The app's pre-selected choice as a bubble above the list (tap to go back to it).
+  const sugLink = linkable(t.category) ? linkOf(t) : '';
+  const sugName = sugLink ? linkOptions(s, t.category, t).find((o) => o.id === sugLink)?.name : '';
+  const sugOn = !t.splits && picked === t.category && (!linkable(t.category) || L.linkId === sugLink);
+  const bubble = t.guess !== 'none' && !t.splits ? `
+    <div class="cat-suggest">
+      <span class="muted small">Pre-selected</span>
+      <button type="button" class="cat-pill${sugOn ? ' active' : ''}" data-action="pick-suggested" data-id="${t.id}">${escapeHtml(catName(s, t.category))}${sugName ? ` · ${escapeHtml(sugName)}` : ''}</button>
+    </div>` : '';
+  return `${bubble}
+    <div class="cat-list" role="radiogroup" aria-label="Category">
+      ${cats(s).map((c) => {
+        const opens = linkable(c.id);
+        const open = opens && on(c.id);
+        const row = `<button type="button" class="cat-row${on(c.id) ? ' active' : ''}" role="radio" aria-checked="${on(c.id)}" ${opens ? `aria-expanded="${open}"` : ''} data-action="pick-cat" data-id="${t.id}" data-cat="${c.id}">
+            <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(c.name)}</span>${opens ? `<span class="cat-arrow" aria-hidden="true">${open ? '&#9662;' : '&#9656;'}</span>` : ''}
+          </button>`;
+        if (!open) return row;
+        const opts = linkOptions(s, c.id, t);
+        return `${row}
+          <div class="cat-sub" role="radiogroup" aria-label="${LINK_LABEL[c.id]}">
+            ${!opts.length ? `<p class="muted small">${NONE_LABEL[c.id]}</p>` : opts.map((o) => `
+              <button type="button" class="cat-row sub${o.id === L.linkId ? ' active' : ''}" role="radio" aria-checked="${o.id === L.linkId}" data-action="pick-link" data-id="${t.id}" data-link-id="${o.id}">
+                <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(o.name)}${o.card ? ' <span class="muted small">card</span>' : ''}</span>
+              </button>
+              ${o.id === L.linkId && c.id !== 'debt' ? dueBlock(s, t, o.id, L.due, `data-due="${t.id}"`) : ''}`).join('')}
+          </div>`;
+      }).join('')}
+    </div>`;
 }
 
 // A short line saying what a payment is linked to.
@@ -291,7 +342,12 @@ export function reviewClick(store, btn) {
       ui.skipped = toReview(s).filter((t) => t.id !== id).map((t) => t.id);
       return true;
     }
-    case 'pick-cat': ui.picked[id] = btn.dataset.cat; delete ui.link[id]; return true;
+    case 'pick-cat':
+      if (ui.picked[id] !== btn.dataset.cat) delete ui.link[id];
+      ui.picked[id] = btn.dataset.cat;
+      return true;
+    case 'pick-link': ui.link[id] = { linkId: btn.dataset.linkId, due: null }; return true;
+    case 'pick-suggested': delete ui.picked[id]; delete ui.link[id]; return true;
     case 'skip':
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
       return true;
