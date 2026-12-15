@@ -12,6 +12,9 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 ## To Do
 
+### Next update (sent together when you say "send update")
+- [x] Money tabs bar at the top (Activity, Accounts, Budget…) only slides left and right, not up and down
+
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
