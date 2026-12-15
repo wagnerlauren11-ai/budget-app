@@ -12,11 +12,15 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 
 ## To Do
 
+### Next update (sent together when you say "send update")
+Numbered in the order we discussed them. ✅ = built and waiting to be sent.
+
+(empty)
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish version 3.15: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
+- [ ] Publish version 3.16: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -28,6 +32,13 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ## Completed
 
 ### Updates
+- [x] Money tabs bar at the top (Activity, Accounts, Budget…) only slides left and right, not up and down
+- [x] Imports guess the bill, subscription or debt too (from past payments to the same store, the name, a shared word, or the amount); the bubble shows "Subscriptions: Netflix". If it isn't set up yet, Review offers "+ Add Netflix as a subscription"
+- [x] Add a new category, bill, subscription or debt right from Add transaction and the Review card; Add transaction also asks which bill or subscription it paid
+- [x] Review by store: "+ Add new category…" in each store's category dropdown
+- [x] Every list of names is A to Z (categories, bills, subscriptions, debts, accounts, income sources, goals, projects, plans, rules); "Other" stays last, credit cards stay sorted by amount used, and date or amount lists keep their order
+- [x] Version 3.16
+- [x] Publish versions 3.14 and 3.15 (pull request merged; showing on the phone)
 - [x] Review card: categories as a list; Bills, Subscriptions and Debt payments open (arrow) to show your bills, subscriptions or debts
 - [x] Review card: the pre-selected choice shown as a bubble above the list
 - [x] Review and Check and upload show the full description from the bank file

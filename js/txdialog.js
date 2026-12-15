@@ -5,6 +5,8 @@ import { storeName } from './categorize.js';
 import { openDialog } from './dialog.js';
 import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES } from './finance.js';
+import { openFixer } from './attention.js';
+import { bestDueDate } from './paylink.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -46,12 +48,15 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         <select name="goalId">${options(goals, v.goalId || '', { empty: 'None' })}</select>
       </label>` : ''}
       <label class="field" data-show="expense">Category
-        <select name="category">${options(cats, v.category || 'other')}</select>
+        <select name="category">${options(cats, v.category || 'other')}<option value="__new">+ Add new category…</option></select>
+      </label>
+      <label class="field" data-link-row>Which <span data-link-word>bill</span>?
+        <select name="linkId"></select>
       </label>
       ${tx?.splits?.length > 1 ? `<p class="muted small" data-show="expense">Split: ${tx.splits.map((p) => `${escapeHtml(s.categories.find((c) => c.id === p.category)?.name || 'Other')} ${money(p.amount)}`).join(' + ')}. Changing the category or amount here removes the split.</p>` : ''}
       ${debts.length ? `
       <label class="field" data-show="expense" data-debt>Paying off debt
-        <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}</select>
+        <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}<option value="__new">+ Add a new debt…</option></select>
       </label>` : ''}
       <label class="field" data-show="income">Income source
         <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}</select>
@@ -68,8 +73,54 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       el.category?.addEventListener('change', () => { touched.category = true; });
       el.accountId.addEventListener('change', () => { touched.accountId = true; });
 
+      // "+ Add new…" choices open the matching form, then pick what was added.
+      const linkKind = () => (el.category.value === 'subscriptions' ? 'subscription' : 'bill');
+      let linkValue = v.recurringId || '';
+      const fillLinks = () => {
+        const kind = linkKind();
+        const list = store.state.recurring.filter((r) => r.kind === kind && (r.active !== false || r.id === linkValue));
+        form.querySelector('[data-link-word]').textContent = kind;
+        el.linkId.innerHTML = `<option value="">None</option>${list.map((r) => `<option value="${r.id}" ${r.id === linkValue ? 'selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}<option value="__new">+ Add a new ${kind}…</option>`;
+        if (!list.some((r) => r.id === linkValue)) el.linkId.value = '';
+      };
+      let catValue = el.category.value;
+      el.category.addEventListener('change', () => {
+        if (el.category.value !== '__new') { catValue = el.category.value; fillLinks(); return; }
+        el.category.value = catValue;
+        openFixer('category', store, null, {
+          onSaved: (cid) => {
+            const list = store.state.categories.filter((c) => !c.archived || c.id === cid);
+            el.category.innerHTML = `${options(list, cid)}<option value="__new">+ Add new category…</option>`;
+            catValue = cid;
+            sync();
+          },
+        });
+      });
+      el.linkId.addEventListener('change', () => {
+        if (el.linkId.value !== '__new') { linkValue = el.linkId.value; return; }
+        el.linkId.value = linkValue;
+        const d = el.date.value ? new Date(`${el.date.value}T12:00`) : new Date();
+        openFixer('recurring', store, null, {
+          kind: linkKind(), name: el.payee.value.trim(), amount: Number(el.amount.value) || '', accountId: el.accountId.value || undefined, dueDay: d.getDate(),
+        }, { onSaved: (rid) => { linkValue = rid; fillLinks(); } });
+      });
+      let debtValue = el.debtId?.value || '';
+      el.debtId?.addEventListener('change', () => {
+        if (el.debtId.value !== '__new') { debtValue = el.debtId.value; return; }
+        el.debtId.value = debtValue;
+        openFixer('debt', store, null, {
+          onSaved: (did) => {
+            const list = store.state.debts.filter((x) => !x.archived || x.id === did);
+            el.debtId.innerHTML = `${options(list, did, { empty: 'None' })}<option value="__new">+ Add a new debt…</option>`;
+            debtValue = did;
+          },
+        });
+      });
+
       const sync = () => {
         const type = el.type.value;
+        form.querySelector('[data-link-row]').hidden = type !== 'expense' || !['bills', 'subscriptions'].includes(el.category.value);
+        if (!form.querySelector('[data-link-row]').hidden) fillLinks();
         form.querySelectorAll('[data-show]').forEach((n) => { n.hidden = !n.dataset.show.split(' ').includes(type); });
         form.querySelector('[data-label-from]').textContent = type === 'transfer' ? 'From account' : type === 'income' ? 'Into account' : 'Paid with';
         const debtRow = form.querySelector('[data-debt]');
@@ -129,10 +180,22 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         toAccountId: type === 'transfer' ? el.toAccountId.value || null : null,
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
         goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
-        recurringId: v.recurringId || null,
+        recurringId: null,
         review: false,
-        dueDate: v.dueDate || null,
+        dueDate: null,
       };
+      // The bill or subscription this paid, and which due date (kept if it was already set).
+      const linkId = type === 'expense' && !form.querySelector('[data-link-row]').hidden ? el.linkId.value : '';
+      if (linkId && linkId !== '__new') {
+        data.recurringId = linkId;
+        data.dueDate = (v.recurringId === linkId && v.dueDate) || bestDueDate(store.state, linkId, { id: tx?.id, date: data.date });
+      } else if (type !== 'expense' && v.recurringId) {
+        // Scheduled income keeps its link.
+        data.recurringId = v.recurringId;
+        data.dueDate = v.dueDate || null;
+      }
+      if (data.debtId === '__new') data.debtId = null;
+      if (data.category === '__new') data.category = 'other';
       if (type === 'transfer') {
         if (!data.accountId || !data.toAccountId) return 'Choose both accounts for a transfer.';
         if (data.accountId === data.toAccountId) return 'Choose two different accounts.';

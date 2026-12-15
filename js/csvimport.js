@@ -8,7 +8,7 @@ import { parseDate } from './finance.js';
 import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
 import { readStatementPdf, pdfRows } from './pdfimport.js';
 import { readStatementImage } from './ocrimport.js';
-import { suggestLink, applyLink } from './paylink.js';
+import { autoLink } from './paylink.js';
 import { saveFile, getFile } from './filestore.js';
 
 const PDF_COLS = { date: 0, desc: 1, amount: 2, debit: -1, credit: -1 };
@@ -161,15 +161,6 @@ function newImport(x, accountId, fileId, now) {
     toAccountId: null, debtId: null, goalId: null, recurringId: null, dueDate: null,
     imported: true, fileId, review: true, guess: x.guess, createdAt: now,
   };
-}
-
-// Pre-select the bill, subscription or debt a payment looks like (shown with "Check this").
-function autoLink(s, t) {
-  const g = suggestLink(s, t);
-  if (!g || (t.guess === 'rule' && t.category !== g.cat)) return;
-  t.category = g.cat;
-  applyLink(s, t, g.cat, g.id, null);
-  if (t.guess !== 'rule') t.guess = 'keyword';
 }
 
 // ---------- Reading a file ----------

@@ -5,6 +5,7 @@
 import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween } from './finance.js';
 import { planCandidates } from './plans.js';
 import { dayKey } from './dates.js';
+import { storeKey } from './categorize.js';
 
 export const LINK_KINDS = { bills: 'bill', subscriptions: 'subscription', debt: 'debt' };
 export const linkable = (cat) => Object.hasOwn(LINK_KINDS, cat);
@@ -79,23 +80,74 @@ export function applyLink(s, t, cat, linkId, dueDate) {
   if (item.debtId) Object.assign(t, { debtId: item.debtId, debtFromLink: true });
 }
 
-// A guess for a new import: a bill, subscription or debt whose name appears in the description,
-// or (for bills and subscriptions) the only one with exactly this amount.
-export function suggestLink(s, t) {
+const catOfKind = (kind) => (kind === 'subscription' ? 'subscriptions' : 'bills');
+
+// A guess for an import: which bill, subscription or debt it paid. In order:
+// 1. what earlier payments to the same store were for,
+// 2. a bill, subscription, debt or card whose whole name appears in the description,
+// 3. one that shares a word (4+ letters) with the description,
+// 4. the only bill or subscription with exactly this amount.
+// onlyCat limits the guess to one category ('bills', 'subscriptions' or 'debt').
+export function suggestLink(s, t, onlyCat = null) {
   if (t.type !== 'expense') return null;
+  const ok = (cat) => !onlyCat || cat === onlyCat;
+  const recs = s.recurring.filter((r) => r.kind !== 'income' && r.active !== false && ok(catOfKind(r.kind)));
+  const debts = ok('debt') ? linkOptions(s, 'debt', t) : [];
+  const fromRec = (r) => r && { cat: catOfKind(r.kind), id: r.id };
+
+  const key = storeKey(t.payee);
+  const prev = [...s.transactions].reverse().find((x) => storeKey(x.payee) === key
+    && (x.recurringId || x.debtId || (x.type === 'transfer' && x.imported && x.toAccountId)));
+  if (prev) {
+    if (prev.recurringId) { const r = recs.find((y) => y.id === prev.recurringId); if (r) return fromRec(r); }
+    const d = debts.find((y) => y.id === (prev.debtId || prev.toAccountId));
+    if (d) return { cat: 'debt', id: d.id };
+  }
+
   const text = ` ${norm(`${t.payee} ${t.raw || ''}`)} `;
-  const named = (name) => {
-    const n = norm(name);
-    return n.length >= 3 && text.includes(` ${n}`);
-  };
-  const recs = s.recurring.filter((r) => r.kind !== 'income' && r.active !== false);
-  const byName = recs.find((r) => named(r.name));
-  if (byName) return { cat: byName.kind === 'subscription' ? 'subscriptions' : 'bills', id: byName.id };
-  const debt = linkOptions(s, 'debt', t).find((d) => named(d.name));
-  if (debt) return { cat: 'debt', id: debt.id };
+  const named = (name) => { const n = norm(name); return n.length >= 3 && text.includes(` ${n}`); };
+  const r1 = recs.find((r) => named(r.name));
+  if (r1) return fromRec(r1);
+  const d1 = debts.find((d) => named(d.name));
+  if (d1) return { cat: 'debt', id: d1.id };
+
+  const words = (v) => norm(v).split(' ').filter((w) => w.length >= 4 && !['payment', 'bill', 'card', 'autopay', 'monthly', 'online', 'purchase'].includes(w));
+  const mine = new Set(words(`${t.payee} ${t.raw || ''}`));
+  const shares = (name) => words(name).some((w) => mine.has(w));
+  const r2 = recs.find((r) => shares(r.name));
+  if (r2) return fromRec(r2);
+  const d2 = debts.find((d) => shares(d.name));
+  if (d2) return { cat: 'debt', id: d2.id };
+
   const same = recs.filter((r) => Math.abs((Number(r.amount) || 0) - t.amount) < 0.005);
-  if (same.length === 1) return { cat: same[0].kind === 'subscription' ? 'subscriptions' : 'bills', id: same[0].id };
+  if (same.length === 1) return fromRec(same[0]);
   return null;
+}
+
+// Pre-select the category and the bill, subscription or debt a payment looks like
+// (shown with "Check this"). A category from your own rule is kept.
+export function autoLink(s, t) {
+  if (t.type !== 'expense' || linkOf(t)) return;
+  const sure = t.guess === 'rule' || t.guess === 'history';
+  let g = suggestLink(s, t);
+  if (g && sure && g.cat !== t.category) g = null;
+  if (!g && linkable(t.category)) g = suggestLink(s, t, t.category);
+  if (!g) return;
+  t.category = g.cat;
+  applyLink(s, t, g.cat, g.id, null);
+  if (!sure) t.guess = 'keyword';
+}
+
+// A new bill or subscription made from a payment ("+ Add Netflix as a subscription").
+// Monthly on the payment's day; it counts from the payment's month.
+export function recurringFromPayment(t, cat, id) {
+  const d = parseDate(t.date);
+  return {
+    id, kind: LINK_KINDS[cat], name: t.payee || 'New bill', amount: t.amount, frequency: 'monthly',
+    dueDay: d.getDate(), weekday: d.getDay(), month: d.getMonth() + 1, anchorDate: t.date,
+    accountId: t.accountId, source: null, debtId: null, autopay: false, autopayFrom: null, active: true, note: '',
+    createdAt: new Date(d.getFullYear(), d.getMonth(), 1).toISOString(),
+  };
 }
 
 // When imports are uploaded: a payment to a credit card becomes a transfer onto the card.

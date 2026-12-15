@@ -98,6 +98,17 @@ const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categori
   'imports', 'bankFiles'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
+// Lists of names are kept A to Z (each page that needs another order, like cards by amount
+// used or bills by due date, sorts for itself). "Other" stays at the end.
+const byName = (key) => (a, b) => (a.id === 'other') - (b.id === 'other')
+  || String(a[key] || '').localeCompare(String(b[key] || ''), undefined, { sensitivity: 'base', numeric: true });
+const NAME_LISTS = { categories: 'name', accounts: 'name', incomeSources: 'name', savingsGoals: 'name', debts: 'name',
+  recurring: 'name', projects: 'name', debtPlans: 'name', categoryRules: 'match', payeeNames: 'to' };
+function sortNames(s) {
+  for (const [list, key] of Object.entries(NAME_LISTS)) if (Array.isArray(s[list])) s[list].sort(byName(key));
+  return s;
+}
+
 // Fills in anything missing so older saves and backups keep working as the app grows.
 function migrate(data) {
   const base = defaultState();
@@ -111,7 +122,7 @@ function migrate(data) {
   for (const t of out.transactions) if (t.type === 'deposit') t.type = 'income';
   delete out.bills;
   out.version = SCHEMA_VERSION;
-  return out;
+  return sortNames(out);
 }
 
 function load() {
@@ -161,6 +172,7 @@ export const store = {
 
   update(fn) {
     fn(state);
+    sortNames(state);
     persist();
     notify();
   },

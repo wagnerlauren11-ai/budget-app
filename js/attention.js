@@ -54,6 +54,8 @@ export function fieldLabel(kind, item, field) {
 const fixers = {};
 const ROUTES = { account: '#/money/accounts', debt: '#/debt', recurring: '#/bills', project: '#/time', goal: '#/money/savings' };
 export function registerFixer(kind, open) { fixers[kind] = open; }
+// Open another page's form from here (category, recurring, debt…), e.g. to add one on the spot.
+export function openFixer(kind, ...args) { return fixers[kind]?.(...args); }
 
 export function openFix(store, kind, id, fields = []) {
   const item = findItem(store.state, kind, id);

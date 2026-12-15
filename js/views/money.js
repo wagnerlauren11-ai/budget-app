@@ -475,7 +475,7 @@ function budget(s) {
     </section>`;
 }
 
-function categoryDialog(store, cat) {
+function categoryDialog(store, cat, { onSaved } = {}) {
   const s = store.state;
   const used = cat && s.transactions.some((t) => expenseParts(t).some((p) => p.category === cat.id));
   const amount = cat ? budgetFor(s, cat.id, ui.month) : '';
@@ -512,17 +512,20 @@ function categoryDialog(store, cat) {
       const name = cat?.auto ? cat.name : el.name.value.trim();
       if (!name) return 'Enter a category name.';
       if (s.categories.some((c) => c.id !== cat?.id && c.name.toLowerCase() === name.toLowerCase())) return 'That category already exists.';
+      let savedId = cat?.id;
       store.update((st) => {
         let c = cat && st.categories.find((x) => x.id === cat.id);
         if (!c) {
           c = { id: uid(), name };
+          savedId = c.id;
           const firstAuto = st.categories.findIndex((x) => x.auto);
           st.categories.splice(firstAuto < 0 ? st.categories.length : firstAuto, 0, c);
         }
         c.name = name;
         setBudget(st, c.id, ui.month, b);
       });
-      toast('Budget saved');
+      toast(cat ? 'Budget saved' : `Added ${name}`);
+      onSaved?.(savedId);
       return undefined;
     },
   });
@@ -691,4 +694,5 @@ function bind(main, store, tab) {
 }
 
 registerFixer('account', accountDialog);
+registerFixer('category', categoryDialog);
 registerFixer('goal', goalDialog);

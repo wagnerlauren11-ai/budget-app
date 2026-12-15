@@ -27,7 +27,7 @@ export function planCandidates(s) {
   const owed = new Map(allDebts(s).map((d) => [d.id, d]));
   const cards = s.accounts.filter((a) => a.type === 'credit' && !a.archived).map((a) => owed.get(a.id) || { id: a.id, name: a.name, kind: 'card', balance: 0, apr: Number(a.apr) || 0, min: Number(a.minPayment) || 0 });
   const others = s.debts.filter((d) => !d.archived).map((d) => owed.get(d.id) || { id: d.id, name: d.name, kind: d.kind, balance: 0, apr: Number(d.apr) || 0, min: Number(d.minPayment) || 0 });
-  return [...cards, ...others];
+  return [...cards, ...others].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 // The debts in a plan with balances > 0. ids null = everything.

@@ -354,7 +354,7 @@ function currentCalcAsPlan(s) {
   };
 }
 
-function debtDialog(store, d) {
+function debtDialog(store, d, { onSaved } = {}) {
   const s = store.state;
   const paid = d ? debtPaid(s, d) : 0;
   let extra = '';
@@ -437,6 +437,7 @@ function debtDialog(store, d) {
         debt.startingBalance = debtStartFor(st, debt, current);
       });
       toast('Saved');
+      onSaved?.(debtId);
       askAboutBlanks(store, 'debt', debtId);
       return undefined;
     },

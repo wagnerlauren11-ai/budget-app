@@ -2,6 +2,7 @@
 // Each fixup runs once (tracked in settings.fixups) and only changes items it recognizes by name.
 import { uid } from './utils.js';
 import { storeName } from './categorize.js';
+import { autoLink } from './paylink.js';
 
 const FIXUPS = [
   {
@@ -48,6 +49,13 @@ const FIXUPS = [
         importedAt: earlier.map((t) => t.createdAt).filter(Boolean).sort()[0] || new Date().toISOString(),
       });
       for (const t of earlier) t.fileId = id;
+    },
+  },
+  {
+    id: 'autolink-waiting-2026-12',
+    // Imports already waiting in Review get a bill, subscription or debt guess too.
+    run(st) {
+      for (const t of st.imports || []) if (t.review) autoLink(st, t);
     },
   },
 ];
