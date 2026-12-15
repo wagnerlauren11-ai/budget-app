@@ -19,6 +19,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 2. ✅ Imports guess the bill, subscription or debt too (from past payments to the same store, the name, a shared word, or the amount); the bubble shows "Subscriptions: Netflix". If it isn't set up yet, Review offers "+ Add Netflix as a subscription"
 3. ✅ Add a new category, bill, subscription or debt right from Add transaction and the Review card; Add transaction also asks which bill or subscription it paid
 4. ✅ Review by store: "+ Add new category…" in each store's category dropdown
+5. ✅ Every list of names is A to Z (categories, bills, subscriptions, debts, accounts, income sources, goals, projects, plans, rules); "Other" stays last, credit cards stay sorted by amount used, and date or amount lists keep their order
 
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.

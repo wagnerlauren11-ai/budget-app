@@ -6,6 +6,7 @@
 - Keep a record of where a question session left off in `REVIEW.md` (gitignored, never committed). If the conversation detours to another topic, return to the next unanswered question in `REVIEW.md` afterward.
 
 ## Project rules
+- Lists of names (categories, bills, subscriptions, debts, accounts, etc.) are sorted A to Z unless the user has asked for another order (e.g. credit cards by amount used). Lists by date or amount keep that order.
 - Plain HTML/CSS/JS, no build step. Hosted on GitHub Pages (public repo): never commit personal financial data.
 - Keep `CHECKLIST.md` current: check off finished tasks and move them to **Completed**.
 - **Updates are batched.** Build each requested change right away, but list it under **Next update** at the top of `CHECKLIST.md` instead of publishing it, numbered in the order the requests were discussed (1, 2, 3…), with ✅ once built. When the user says **"send update"**, publish everything on that list as one update: bump the version once, push, open one pull request, give the step-by-step merge instructions, then move the items to **Completed**.
