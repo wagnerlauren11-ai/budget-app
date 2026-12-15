@@ -4,7 +4,8 @@ import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { options } from '../ui.js';
 import { parseDate, round2 } from '../finance.js';
-import { toReview, storeKey, isUnsure, ruleFor } from '../categorize.js';
+import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
+import { openCsvImport } from '../csvimport.js';
 
 const ui = { phase: null, skipped: [], picked: {} };
 
@@ -50,6 +51,7 @@ export function renderReview(s) {
         <h2>All caught up</h2>
         <p class="muted">Every imported transaction has been checked. New imports show up here.</p>
         <div class="btn-row"><a class="btn secondary" href="#/money/activity">See transactions</a></div>
+        ${fixLink}
       </section>`;
   }
   const groups = groupsOf(s);
@@ -57,6 +59,8 @@ export function renderReview(s) {
   if (ui.phase === 'groups' && !groups.length) ui.phase = 'single';
   return ui.phase === 'groups' ? groupsView(s, groups, all) : singleView(s, all, groups);
 }
+
+const fixLink = '<button type="button" class="btn-link small" data-action="fix-statement">Withdrawals and deposits mixed up? Fix them from the statement</button>';
 
 function groupsView(s, groups, all) {
   const inGroups = groups.reduce((a, g) => a + g.list.length, 0);
@@ -99,6 +103,7 @@ function groupsView(s, groups, all) {
         <button class="btn secondary" type="button" data-action="confirm-all-groups">Confirm all ${inGroups}</button>
         <button class="btn" type="button" data-action="review-single">Next: one at a time (${all.length - inGroups} left)</button>
       </div>
+      ${fixLink}
     </section>`;
 }
 
@@ -117,8 +122,8 @@ function singleView(s, all, groups) {
       ${progressBar(total ? done / total : 0)}
       <div class="review-main">
         <span class="review-payee">${escapeHtml(t.payee || 'No description')}</span>
-        <span class="review-amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : ''}${money(t.amount)}</span>
-        <span class="muted small">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span>
+        <span class="review-amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
+        <span class="muted small">${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span>
         ${isUnsure(t) && t.type === 'expense' ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
         ${t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>` : ''}
       </div>
@@ -131,11 +136,13 @@ function singleView(s, all, groups) {
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}</select>
         </label>`}
       <div class="review-buttons">
+        <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
         ${t.type === 'expense' ? `<button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : ''}
         <button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
       </div>
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
+      ${fixLink}
     </section>`;
 }
 
@@ -190,6 +197,14 @@ export function reviewClick(store, btn) {
       const changed = cat !== t.category || isUnsure(t);
       confirm(store, [id], t.splits && ui.picked[id] == null ? {} : { category: cat, splits: ui.picked[id] != null ? null : t.splits });
       if (changed && !t.splits) askRule(store, t.payee, cat);
+      return false;
+    }
+    case 'edit-review': {
+      openEdit(store, s.transactions.find((x) => x.id === id));
+      return false;
+    }
+    case 'fix-statement': {
+      openCsvImport(store, undefined, { fix: true });
       return false;
     }
     case 'split': {
@@ -251,6 +266,44 @@ export function askRule(store, payee, category, next) {
     },
     onClose: () => next?.(),
   }), 60);
+}
+
+// ---------- Edit name, amount, withdrawal/deposit ----------
+function openEdit(store, t) {
+  if (!t) return;
+  openDialog({
+    title: 'Edit transaction',
+    body: `
+      <label class="field">Name
+        <input name="payee" maxlength="80" autocomplete="off" value="${escapeHtml(t.payee || '')}" placeholder="Store or description">
+      </label>
+      <label class="field">Amount
+        <input class="amount-input" name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${t.amount}" placeholder="0.00">
+      </label>
+      <div class="field">Type
+        <div class="segmented full" role="radiogroup" aria-label="Withdrawal or deposit">
+          ${[['expense', 'Withdrawal (−)'], ['income', 'Deposit (+)']].map(([v, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${v}" ${t.type === v ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+        </div>
+      </div>`,
+    onSubmit(form) {
+      const el = form.elements;
+      const payee = storeName(el.payee.value.trim());
+      const amount = round2(Number(el.amount.value));
+      const type = el.type.value;
+      if (!payee) return 'Enter a name.';
+      if (!(amount > 0)) return 'Enter an amount above zero.';
+      store.update((st) => {
+        const x = st.transactions.find((y) => y.id === t.id);
+        if (!x) return;
+        x.payee = payee;
+        if (Math.abs(x.amount - amount) > 0.005) { x.amount = amount; x.splits = null; }
+        setDirection(st, x, type);
+      });
+      delete ui.picked[t.id];
+      toast('Saved');
+      return undefined;
+    },
+  });
 }
 
 // ---------- Split a charge ----------
