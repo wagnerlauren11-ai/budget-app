@@ -11,4 +11,4 @@
 - The user publishes by clicking **Push origin** in GitHub Desktop.
 - Whenever the user has to do something on GitHub (website or GitHub Desktop), give numbered step-by-step instructions: what to open, which button to click, and what they should see.
 - **Keep going through the checklist on your own:** when a task is done (or a conversation ends), move straight to the next unchecked To Do item without waiting to be told. Skip items only the user can do on their phone; remind them of those instead.
-- Bump `APP_VERSION`/`APP_UPDATED` (local date and time, from `date "+%Y-%m-%dT%H:%M"`) in `js/version.js` and `CACHE` in `sw.js` with every published change.
+- Bump `APP_VERSION`/`APP_UPDATED` (Eastern time for South Carolina, from `TZ=America/New_York date "+%Y-%m-%dT%H:%M"`) in `js/version.js` and `CACHE` in `sw.js` with every published change.
