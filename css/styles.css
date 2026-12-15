@@ -765,3 +765,6 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .cat-suggest { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .review-buttons > .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
 .review-buttons > .review-ok { flex: 2 1 0; }
+.cat-plus { width: 18px; text-align: center; font-weight: 700; color: var(--accent); flex: none; }
+.cat-row.sub.add .cat-name { color: var(--accent); }
+.cat-row.add .cat-name { color: var(--accent); }

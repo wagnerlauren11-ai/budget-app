@@ -16,6 +16,8 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 
 1. ✅ Money tabs bar at the top (Activity, Accounts, Budget…) only slides left and right, not up and down
+2. ✅ Imports guess the bill, subscription or debt too (from past payments to the same store, the name, a shared word, or the amount); the bubble shows "Subscriptions: Netflix". If it isn't set up yet, Review offers "+ Add Netflix as a subscription"
+3. ✅ Add a new category, bill, subscription or debt right from Add transaction and the Review card; Add transaction also asks which bill or subscription it paid
 
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.

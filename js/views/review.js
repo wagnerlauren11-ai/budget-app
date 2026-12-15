@@ -4,7 +4,8 @@
 // Also the "Always file this here?" rule prompt and the split dialog.
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
-import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS } from '../paylink.js';
+import { openFixer } from '../attention.js';
+import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
 import { options } from '../ui.js';
 import { parseDate, round2 } from '../finance.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
@@ -219,6 +220,7 @@ function overviewView(s) {
 // ---------- Which bill, subscription or debt ----------
 const LINK_LABEL = { bills: 'Which bill?', subscriptions: 'Which subscription?', debt: 'Which debt?' };
 const NONE_LABEL = { bills: 'No bills set up yet (Bills › Manage)', subscriptions: 'No subscriptions set up yet (Bills › Manage)', debt: 'No debts set up yet' };
+const ordinalDay = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const shortDate = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 // attr: data attribute name for the bill select; dueAttr for the due date select (null = none).
@@ -267,7 +269,7 @@ function categoryList(s, t, picked) {
   const bubble = t.guess !== 'none' && !t.splits ? `
     <div class="cat-suggest">
       <span class="muted small">Pre-selected</span>
-      <button type="button" class="cat-pill${sugOn ? ' active' : ''}" data-action="pick-suggested" data-id="${t.id}">${escapeHtml(catName(s, t.category))}${sugName ? ` · ${escapeHtml(sugName)}` : ''}</button>
+      <button type="button" class="cat-pill${sugOn ? ' active' : ''}" data-action="pick-suggested" data-id="${t.id}">${escapeHtml(catName(s, t.category))}${sugName ? `: ${escapeHtml(sugName)}` : ''}</button>
     </div>` : '';
   return `${bubble}
     <div class="cat-list" role="radiogroup" aria-label="Category">
@@ -281,13 +283,24 @@ function categoryList(s, t, picked) {
         const opts = linkOptions(s, c.id, t);
         return `${row}
           <div class="cat-sub" role="radiogroup" aria-label="${LINK_LABEL[c.id]}">
-            ${!opts.length ? `<p class="muted small">${NONE_LABEL[c.id]}</p>` : opts.map((o) => `
+            ${!opts.length && c.id === 'debt' ? `<p class="muted small">${NONE_LABEL[c.id]}</p>` : ''}
+            ${opts.map((o) => `
               <button type="button" class="cat-row sub${o.id === L.linkId ? ' active' : ''}" role="radio" aria-checked="${o.id === L.linkId}" data-action="pick-link" data-id="${t.id}" data-link-id="${o.id}">
                 <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(o.name)}${o.card ? ' <span class="muted small">card</span>' : ''}</span>
               </button>
               ${o.id === L.linkId && c.id !== 'debt' ? dueBlock(s, t, o.id, L.due, `data-due="${t.id}"`) : ''}`).join('')}
+            ${c.id !== 'debt' && t.payee && !opts.some((o) => o.name.trim().toLowerCase() === t.payee.trim().toLowerCase()) ? `
+              <button type="button" class="cat-row sub add" data-action="add-sub" data-id="${t.id}" data-cat="${c.id}">
+                <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${escapeHtml(t.payee)} as a ${LINK_KINDS[c.id]} <span class="muted small">(${money(t.amount)} monthly, on the ${ordinalDay(parseDate(t.date).getDate())})</span></span>
+              </button>` : ''}
+            <button type="button" class="cat-row sub add" data-action="new-sub" data-id="${t.id}" data-cat="${c.id}">
+              <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${c.id === 'debt' ? 'a new debt' : `a different ${LINK_KINDS[c.id]}`}…</span>
+            </button>
           </div>`;
       }).join('')}
+      <button type="button" class="cat-row add" data-action="add-category" data-id="${t.id}">
+        <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add new category…</span>
+      </button>
     </div>`;
 }
 
@@ -348,6 +361,28 @@ export function reviewClick(store, btn) {
       return true;
     case 'pick-link': ui.link[id] = { linkId: btn.dataset.linkId, due: null }; return true;
     case 'pick-suggested': delete ui.picked[id]; delete ui.link[id]; return true;
+    case 'add-category': {
+      openFixer('category', store, null, { onSaved: (cid) => { ui.picked[id] = cid; delete ui.link[id]; store.update(() => {}); } });
+      return false;
+    }
+    case 'new-sub': {
+      const t = s.imports.find((x) => x.id === id);
+      const cat = btn.dataset.cat;
+      const pick = (rid) => { ui.picked[id] = cat; ui.link[id] = { linkId: rid, due: null }; store.update(() => {}); };
+      if (cat === 'debt') openFixer('debt', store, null, { onSaved: pick });
+      else openFixer('recurring', store, null, { kind: LINK_KINDS[cat], amount: t.amount, accountId: t.accountId, dueDay: parseDate(t.date).getDate() }, { onSaved: pick });
+      return false;
+    }
+    case 'add-sub': {
+      const t = s.imports.find((x) => x.id === id);
+      const cat = btn.dataset.cat;
+      const rec = recurringFromPayment(t, cat, uid());
+      ui.picked[id] = cat;
+      ui.link[id] = { linkId: rec.id, due: t.date };
+      store.update((st) => st.recurring.push(rec));
+      toast(`Added ${rec.name} as a monthly ${rec.kind}. Change its details in Bills › Manage.`);
+      return false;
+    }
     case 'skip':
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
       return true;
