@@ -148,7 +148,21 @@ export function monthlyCost(item) {
   return { monthly: a, weekly: (a * 52) / 12, biweekly: (a * 26) / 12, yearly: a / 12 }[item.frequency || 'monthly'];
 }
 
-export const paymentFor = (s, item, date) => s.transactions.find((t) => t.recurringId === item.id && t.dueDate === dayKey(date));
+// What has been paid toward one due date of a bill, subscription or scheduled income.
+export function paidSoFar(s, item, date) {
+  const k = dayKey(date);
+  return round2(s.transactions.filter((t) => t.recurringId === item.id && t.dueDate === k).reduce((a, t) => a + (Number(t.amount) || 0), 0));
+}
+// The payment for a due date, or nothing. A bill or subscription only counts as paid once its
+// payments for that date add up to at least its amount; scheduled income counts when anything arrives.
+export function paymentFor(s, item, date) {
+  const k = dayKey(date);
+  const list = s.transactions.filter((t) => t.recurringId === item.id && t.dueDate === k);
+  if (!list.length) return undefined;
+  const total = round2(list.reduce((a, t) => a + (Number(t.amount) || 0), 0));
+  if (item.kind !== 'income' && total < (Number(item.amount) || 0) - 0.005) return undefined;
+  return list.length === 1 ? list[0] : { ...list[0], amount: total };
+}
 
 // All occurrences in a range with their paid status, sorted by date.
 export function schedule(s, range, kinds) {
@@ -162,12 +176,13 @@ export function schedule(s, range, kinds) {
     for (const date of occurrences(item, range)) {
       if (since && date < since) continue;
       const paid = paymentFor(s, item, date);
+      const part = paid ? 0 : paidSoFar(s, item, date);
       const days = daysBetween(now, date);
       let status = 'upcoming';
       if (paid) status = 'paid';
       else if (days < 0) status = 'overdue';
       else if (days <= 3) status = 'soon';
-      list.push({ item, date, paid, status, days });
+      list.push({ item, date, paid, part, status, days });
     }
   }
   return list.sort((a, b) => a.date - b.date || a.item.name.localeCompare(b.item.name));

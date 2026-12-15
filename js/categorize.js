@@ -101,5 +101,6 @@ export function setDirection(s, t, type) {
     category: type === 'expense' ? g.category : null,
     source: type === 'income' ? g.source : null,
     guess: g.guess, splits: null, debtId: null,
+    recurringId: null, dueDate: null, cardId: null, debtFromLink: false,
   });
 }

@@ -4,11 +4,12 @@
 // Also the "Always file this here?" rule prompt and the split dialog.
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
+import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS } from '../paylink.js';
 import { options } from '../ui.js';
 import { parseDate, round2 } from '../finance.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {} };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {} };
 
 const cats = (s) => s.categories.filter((c) => !c.archived && c.auto !== 'savings');
 const catName = (s, id) => s.categories.find((c) => c.id === id)?.name || 'Other';
@@ -64,6 +65,24 @@ export function renderReview(s) {
 
 const filesLink = '<button type="button" class="btn-link small" data-action="bank-files">Bank files: view, rescan or delete</button>';
 
+function groupLinkId(g) {
+  if (ui.groupLink[g.key] != null) return ui.groupLink[g.key];
+  const cat = ui.picked[g.key] || g.suggested;
+  const ids = new Set(g.list.filter((t) => t.category === cat).map(linkOf));
+  return ids.size === 1 ? [...ids][0] : '';
+}
+
+// Confirm a group's transactions with a category and (for bills, subscriptions, debts) a link.
+// Each payment gets the closest unpaid due date, in date order.
+function confirmGroup(st, g, cat, linkId) {
+  for (const t0 of [...g.list].sort((a, b) => a.date.localeCompare(b.date))) {
+    const t = st.imports.find((x) => x.id === t0.id);
+    if (!t) continue;
+    Object.assign(t, { category: cat, review: false, splits: null });
+    applyLink(st, t, cat, linkable(cat) ? linkId : '', null);
+  }
+}
+
 function groupsView(s, groups, all) {
   const inGroups = groups.reduce((a, g) => a + g.list.length, 0);
   return `
@@ -90,6 +109,7 @@ function groupsView(s, groups, all) {
               <select data-group-cat="${escapeHtml(g.key)}" aria-label="Category for ${escapeHtml(g.name)}">${options(cats(s), ui.picked[g.key] || g.suggested)}</select>
               <button class="btn" type="button" data-action="confirm-group" data-key="${escapeHtml(g.key)}">Confirm</button>
             </div>
+            ${linkable(ui.picked[g.key] || g.suggested) ? linkFields(s, g.list[0], ui.picked[g.key] || g.suggested, groupLinkId(g), null, `data-group-link="${escapeHtml(g.key)}"`, null) : ''}
             <details class="group-items">
               <summary class="small">See ${g.list.length} charges</summary>
               ${g.list.map((t) => `
@@ -109,6 +129,12 @@ function groupsView(s, groups, all) {
     </section>`;
 }
 
+function currentLink(t, cat) {
+  const L = ui.link[t.id];
+  if (L) return L;
+  return cat === t.category ? { linkId: linkOf(t), due: t.dueDate || null } : { linkId: '', due: null };
+}
+
 function singleView(s, all, groups) {
   const order = [...all.filter((t) => !ui.skipped.includes(t.id)), ...all.filter((t) => ui.skipped.includes(t.id))];
   const t = order[0];
@@ -126,14 +152,14 @@ function singleView(s, all, groups) {
         <span class="review-payee">${escapeHtml(t.payee || 'No description')}</span>
         <span class="review-amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
         <span class="muted small">${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span>
-        ${isUnsure(t) && t.type === 'expense' ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
+        ${rawLine(t)}
+        ${isUnsure(t) && t.type === 'expense' && !linkLabel(s, t) ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
+        ${linkLabel(s, t) && isUnsure(t) ? `<span class="chip warn">Check this: ${linkLabel(s, t)}</span>` : ''}
         ${t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>` : ''}
       </div>
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
-        <div class="cat-pills" role="radiogroup" aria-label="Category">
-          ${cats(s).map((c) => `<button type="button" class="cat-pill${c.id === picked && !t.splits ? ' active' : ''}" role="radio" aria-checked="${c.id === picked && !t.splits}" data-action="pick-cat" data-id="${t.id}" data-cat="${c.id}">${escapeHtml(c.name)}</button>`).join('')}
-        </div>` : `
+        ${categoryList(s, t, picked)}` : `
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}</select>
         </label>`}
@@ -168,6 +194,7 @@ function overviewView(s) {
               <span class="ov-name">
                 <strong>${escapeHtml(t.payee || 'No description')}</strong>
                 <span class="muted small block">${dateLabel(t.date)} · ${t.type === 'income' ? 'Deposit' : 'Withdrawal'} · ${escapeHtml(acctName(s, t.accountId))}</span>
+                ${rawLine(t)}
               </span>
               <span class="amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span>
             </div>
@@ -178,6 +205,7 @@ function overviewView(s) {
                 : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}</select>`}
               <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
             </div>
+            ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
           </div>`).join('')}
       </div>
       <div class="calc-actions">
@@ -186,6 +214,92 @@ function overviewView(s) {
       </div>
       ${filesLink}
     </section>`;
+}
+
+// ---------- Which bill, subscription or debt ----------
+const LINK_LABEL = { bills: 'Which bill?', subscriptions: 'Which subscription?', debt: 'Which debt?' };
+const NONE_LABEL = { bills: 'No bills set up yet (Bills › Manage)', subscriptions: 'No subscriptions set up yet (Bills › Manage)', debt: 'No debts set up yet' };
+const shortDate = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+// attr: data attribute name for the bill select; dueAttr for the due date select (null = none).
+function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
+  const opts = linkOptions(s, cat, t);
+  if (!opts.length) return `<p class="muted small">${NONE_LABEL[cat]}</p>`;
+  const item = LINK_KINDS[cat] !== 'debt' && linkId ? s.recurring.find((r) => r.id === linkId) : null;
+  const dates = item && dueAttr ? dueDates(s, linkId, t) : [];
+  const chosen = due || (item ? bestDueDate(s, linkId, t) : null);
+  return `
+    <label class="field link-field">${LINK_LABEL[cat]}
+      <select ${attr}><option value="">Choose…</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}</select>
+    </label>
+    ${dates.length ? `
+    <label class="field link-field">Due date this pays
+      <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
+    </label>
+    ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}` : ''}`;
+}
+
+// The description exactly as the bank file had it.
+const rawLine = (t) => (t.raw ? `<span class="raw-desc muted small">On the bank file: ${escapeHtml(t.raw)}</span>` : '');
+
+// The due date choice for a picked bill or subscription.
+function dueBlock(s, t, linkId, due, dueAttr) {
+  const item = s.recurring.find((r) => r.id === linkId);
+  const dates = item ? dueDates(s, linkId, t) : [];
+  if (!dates.length) return '';
+  const chosen = due || bestDueDate(s, linkId, t);
+  return `
+    <label class="field link-field">Due date this pays
+      <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
+    </label>
+    ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}`;
+}
+
+// Categories as a list. Bills, Subscriptions and Debt payments have an arrow and open to
+// show your bills, subscriptions or debts underneath.
+function categoryList(s, t, picked) {
+  const on = (id) => id === picked && !t.splits;
+  const L = currentLink(t, picked);
+  // The app's pre-selected choice as a bubble above the list (tap to go back to it).
+  const sugLink = linkable(t.category) ? linkOf(t) : '';
+  const sugName = sugLink ? linkOptions(s, t.category, t).find((o) => o.id === sugLink)?.name : '';
+  const sugOn = !t.splits && picked === t.category && (!linkable(t.category) || L.linkId === sugLink);
+  const bubble = t.guess !== 'none' && !t.splits ? `
+    <div class="cat-suggest">
+      <span class="muted small">Pre-selected</span>
+      <button type="button" class="cat-pill${sugOn ? ' active' : ''}" data-action="pick-suggested" data-id="${t.id}">${escapeHtml(catName(s, t.category))}${sugName ? ` · ${escapeHtml(sugName)}` : ''}</button>
+    </div>` : '';
+  return `${bubble}
+    <div class="cat-list" role="radiogroup" aria-label="Category">
+      ${cats(s).map((c) => {
+        const opens = linkable(c.id);
+        const open = opens && on(c.id);
+        const row = `<button type="button" class="cat-row${on(c.id) ? ' active' : ''}" role="radio" aria-checked="${on(c.id)}" ${opens ? `aria-expanded="${open}"` : ''} data-action="pick-cat" data-id="${t.id}" data-cat="${c.id}">
+            <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(c.name)}</span>${opens ? `<span class="cat-arrow" aria-hidden="true">${open ? '&#9662;' : '&#9656;'}</span>` : ''}
+          </button>`;
+        if (!open) return row;
+        const opts = linkOptions(s, c.id, t);
+        return `${row}
+          <div class="cat-sub" role="radiogroup" aria-label="${LINK_LABEL[c.id]}">
+            ${!opts.length ? `<p class="muted small">${NONE_LABEL[c.id]}</p>` : opts.map((o) => `
+              <button type="button" class="cat-row sub${o.id === L.linkId ? ' active' : ''}" role="radio" aria-checked="${o.id === L.linkId}" data-action="pick-link" data-id="${t.id}" data-link-id="${o.id}">
+                <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(o.name)}${o.card ? ' <span class="muted small">card</span>' : ''}</span>
+              </button>
+              ${o.id === L.linkId && c.id !== 'debt' ? dueBlock(s, t, o.id, L.due, `data-due="${t.id}"`) : ''}`).join('')}
+          </div>`;
+      }).join('')}
+    </div>`;
+}
+
+// A short line saying what a payment is linked to.
+function linkLabel(s, t) {
+  if (t.recurringId) {
+    const r = s.recurring.find((x) => x.id === t.recurringId);
+    return r ? `Pays ${escapeHtml(r.name)}${t.dueDate ? ` (due ${dateLabel(t.dueDate)})` : ''}` : '';
+  }
+  if (t.cardId) return `Card payment to ${escapeHtml(acctName(s, t.cardId))}`;
+  if (t.debtId) return `Pays down ${escapeHtml(s.debts.find((d) => d.id === t.debtId)?.name || 'debt')}`;
+  return '';
 }
 
 const progressBar = (p) => `<span class="progress ok"><span style="width:${Math.round(p * 100)}%"></span></span>`;
@@ -200,7 +314,10 @@ export function reviewClick(store, btn) {
     case 'confirm-group': {
       const g = groupsOf(s).find((x) => x.key === btn.dataset.key);
       const cat = btn.closest('.group-row').querySelector('select').value;
-      confirm(store, g.list.map((t) => t.id), { category: cat });
+      store.update((st) => confirmGroup(st, g, cat, groupLinkId(g)));
+      for (const t of g.list) delete ui.picked[t.id];
+      delete ui.picked[g.key];
+      delete ui.groupLink[g.key];
       if (cat !== g.suggested || g.unsure) askRule(store, g.name, cat);
       return false;
     }
@@ -211,7 +328,7 @@ export function reviewClick(store, btn) {
         for (const g of groups) {
           const sel = document.querySelector(`[data-group-cat="${CSS.escape(g.key)}"]`);
           const cat = sel?.value || g.suggested;
-          for (const t of g.list) Object.assign(st.imports.find((x) => x.id === t.id), { category: cat, review: false, splits: null });
+          confirmGroup(st, g, cat, ui.picked[g.key] === cat || g.suggested === cat ? groupLinkId(g) : '');
           if (cat !== g.suggested || g.unsure) changed.push([g.name, cat]);
         }
       });
@@ -225,7 +342,12 @@ export function reviewClick(store, btn) {
       ui.skipped = toReview(s).filter((t) => t.id !== id).map((t) => t.id);
       return true;
     }
-    case 'pick-cat': ui.picked[id] = btn.dataset.cat; return true;
+    case 'pick-cat':
+      if (ui.picked[id] !== btn.dataset.cat) delete ui.link[id];
+      ui.picked[id] = btn.dataset.cat;
+      return true;
+    case 'pick-link': ui.link[id] = { linkId: btn.dataset.linkId, due: null }; return true;
+    case 'pick-suggested': delete ui.picked[id]; delete ui.link[id]; return true;
     case 'skip':
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
       return true;
@@ -237,7 +359,16 @@ export function reviewClick(store, btn) {
       }
       const cat = ui.picked[id] ?? t.category;
       const changed = cat !== t.category || isUnsure(t);
+      const L = currentLink(t, cat);
+      if (linkable(cat) && !t.splits && !L.linkId && linkOptions(s, cat, t).length) {
+        toast(`Choose ${LINK_LABEL[cat].replace('Which ', 'which ').replace('?', '')} this paid`);
+        return false;
+      }
       confirm(store, [id], t.splits && ui.picked[id] == null ? {} : { category: cat, splits: ui.picked[id] != null ? null : t.splits });
+      if (!t.splits || ui.picked[id] != null) {
+        store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) applyLink(st, x, cat, L.linkId, L.due); });
+      }
+      delete ui.link[id];
       if (changed && !t.splits) askRule(store, t.payee, cat);
       return false;
     }
@@ -248,7 +379,7 @@ export function reviewClick(store, btn) {
     case 'upload-all': {
       const n = s.imports.length;
       store.update((st) => {
-        for (const t of st.imports) st.transactions.push({ ...t, review: false });
+        for (const t of st.imports) st.transactions.push(finalizeLinked(t));
         st.imports = [];
       });
       ui.phase = null;
@@ -270,8 +401,26 @@ export function reviewClick(store, btn) {
 }
 
 export function reviewChange(store, el) {
+  if (el.dataset.link) { ui.link[el.dataset.link] = { linkId: el.value, due: null }; return true; }
+  if (el.dataset.due) { ui.link[el.dataset.due] = { ...(ui.link[el.dataset.due] || {}), due: el.value }; return true; }
+  if (el.dataset.groupLink) { ui.groupLink[el.dataset.groupLink] = el.value; return true; }
+  if (el.dataset.ovLink || el.dataset.ovDue) {
+    const id = el.dataset.ovLink || el.dataset.ovDue;
+    store.update((st) => {
+      const t = st.imports.find((x) => x.id === id);
+      if (!t) return;
+      if (el.dataset.ovLink) applyLink(st, t, t.category, el.value, null);
+      else applyLink(st, t, t.category, linkOf(t), el.value);
+    });
+    return false;
+  }
   if (el.dataset.ovCat) {
-    store.update((st) => { const t = st.imports.find((x) => x.id === el.dataset.ovCat); if (t) Object.assign(t, { category: el.value, splits: null }); });
+    store.update((st) => {
+      const t = st.imports.find((x) => x.id === el.dataset.ovCat);
+      if (!t) return;
+      Object.assign(t, { category: el.value, splits: null });
+      applyLink(st, t, el.value, '', null);
+    });
     return false;
   }
   if (el.dataset.ovSrc) {
@@ -279,7 +428,7 @@ export function reviewChange(store, el) {
     return false;
   }
   if (el.dataset.pickSrc) { ui.picked[el.dataset.pickSrc] = el.value || null; return true; }
-  if (el.dataset.groupCat) { ui.picked[el.dataset.groupCat] = el.value; return false; }
+  if (el.dataset.groupCat) { ui.picked[el.dataset.groupCat] = el.value; delete ui.groupLink[el.dataset.groupCat]; return true; }
   return null;
 }
 
