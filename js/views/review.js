@@ -226,13 +226,12 @@ const shortDate = (d) => d.toLocaleDateString(undefined, { weekday: 'short', mon
 // attr: data attribute name for the bill select; dueAttr for the due date select (null = none).
 function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
   const opts = linkOptions(s, cat, t);
-  if (!opts.length) return `<p class="muted small">${NONE_LABEL[cat]}</p>`;
   const item = LINK_KINDS[cat] !== 'debt' && linkId ? s.recurring.find((r) => r.id === linkId) : null;
   const dates = item && dueAttr ? dueDates(s, linkId, t) : [];
   const chosen = due || (item ? bestDueDate(s, linkId, t) : null);
   return `
     <label class="field link-field">${LINK_LABEL[cat]}
-      <select ${attr}><option value="">Choose…</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}</select>
+      <select ${attr} data-link-cat="${cat}" data-tx="${t.id}"><option value="">${opts.length ? 'Choose…' : NONE_LABEL[cat].replace(/ \(.*\)$/, '')}</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}<option value="__new">+ Add a new ${LINK_KINDS[cat]}…</option></select>
     </label>
     ${dates.length ? `
     <label class="field link-field">Due date this pays
@@ -294,7 +293,7 @@ function categoryList(s, t, picked) {
                 <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${escapeHtml(t.payee)} as a ${LINK_KINDS[c.id]} <span class="muted small">(${money(t.amount)} monthly, on the ${ordinalDay(parseDate(t.date).getDate())})</span></span>
               </button>` : ''}
             <button type="button" class="cat-row sub add" data-action="new-sub" data-id="${t.id}" data-cat="${c.id}">
-              <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${c.id === 'debt' ? 'a new debt' : `a different ${LINK_KINDS[c.id]}`}…</span>
+              <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${c.id === 'debt' ? 'a new debt' : `${opts.length ? 'a different' : 'a new'} ${LINK_KINDS[c.id]}`}…</span>
             </button>
           </div>`;
       }).join('')}
@@ -438,6 +437,18 @@ export function reviewClick(store, btn) {
 export function reviewChange(store, el) {
   if (el.dataset.link) { ui.link[el.dataset.link] = { linkId: el.value, due: null }; return true; }
   if (el.dataset.due) { ui.link[el.dataset.due] = { ...(ui.link[el.dataset.due] || {}), due: el.value }; return true; }
+  // "+ Add a new bill / subscription / debt…" in a dropdown: open its form, then pick what was added.
+  if ((el.dataset.groupLink || el.dataset.ovLink) && el.value === '__new') {
+    const cat = el.dataset.linkCat;
+    const t = store.state.imports.find((x) => x.id === el.dataset.tx);
+    const pick = (rid) => {
+      if (el.dataset.groupLink) { ui.groupLink[el.dataset.groupLink] = rid; store.update(() => {}); return; }
+      store.update((st) => { const x = st.imports.find((y) => y.id === el.dataset.ovLink); if (x) applyLink(st, x, cat, rid, null); });
+    };
+    if (cat === 'debt') openFixer('debt', store, null, { onSaved: pick });
+    else openFixer('recurring', store, null, { kind: LINK_KINDS[cat], name: t?.payee || '', amount: t?.amount || '', accountId: t?.accountId, dueDay: t ? parseDate(t.date).getDate() : 1 }, { onSaved: pick });
+    return true; // back to the current choice until the new one is saved
+  }
   if (el.dataset.groupLink) { ui.groupLink[el.dataset.groupLink] = el.value; return true; }
   if (el.dataset.ovLink || el.dataset.ovDue) {
     const id = el.dataset.ovLink || el.dataset.ovDue;
