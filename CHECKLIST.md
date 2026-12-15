@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Publish version 3.16: merge the pull request on GitHub, then close and reopen the app (check the bottom of Home)
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.16
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.16 (pull request merged on GitHub)
 - [x] Money tabs bar at the top (Activity, Accounts, Budget…) only slides left and right, not up and down
 - [x] Imports guess the bill, subscription or debt too (from past payments to the same store, the name, a shared word, or the amount); the bubble shows "Subscriptions: Netflix". If it isn't set up yet, Review offers "+ Add Netflix as a subscription"
 - [x] Add a new category, bill, subscription or debt right from Add transaction and the Review card; Add transaction also asks which bill or subscription it paid
