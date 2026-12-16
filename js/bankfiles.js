@@ -109,7 +109,7 @@ function askRescan(store, id) {
     body: `
       <p class="muted">${n ? `The ${n} transaction${n === 1 ? '' : 's'} from this file ${n === 1 ? 'is' : 'are'} removed and the file is read again. ` : 'The file is read again. '}Everything from it goes back into Review${c.uploaded ? ', and stops counting in your budgets until you upload it again' : ''}.</p>
       <label class="check"><input type="radio" name="keep" value="1" checked> Keep the names, categories and splits I chose before</label>
-      <label class="check"><input type="radio" name="keep" value="0"> Start fresh with new guesses</label>`,
+      <label class="check"><input type="radio" name="keep" value="0"> Start fresh: suggest the categories I picked before, and I'll confirm each one</label>`,
     onSubmit(form) {
       const keep = form.elements.keep.value === '1';
       toast('Rescanning…');

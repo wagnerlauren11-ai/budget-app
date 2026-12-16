@@ -210,6 +210,7 @@ const isCreditAcct = (s, id) => s.accounts.find((a) => a.id === id)?.type === 'c
 // ---------- Rescanning a saved file ----------
 // Removes every transaction that came from the file and reads it again; they all go back to Review.
 // keep: start each one with the name, category and split chosen before (same date and amount).
+// Otherwise a category you picked before is still suggested (Pre-selected), for you to confirm.
 export async function rescanFile(store, fileId, keep) {
   const s = store.state;
   const rec = s.bankFiles.find((f) => f.id === fileId);
@@ -231,20 +232,20 @@ export async function rescanFile(store, fileId, keep) {
     const pool = [...old];
     for (const x of items) {
       const t = newImport(x, rec.accountId, rec.id, now);
-      if (keep) {
-        const same = pool.filter((o) => o.date === t.date && Math.abs(o.amount - t.amount) < 0.005);
-        const o = same.find((y) => y.raw && y.raw === t.raw) || same.find((y) => y.type === t.type) || same[0];
-        if (o) {
-          pool.splice(pool.indexOf(o), 1);
-          t.payee = o.payee;
-          if (o.type === t.type || (o.type === 'transfer' && t.type === 'expense')) {
-            Object.assign(t, { category: o.category, source: o.source, splits: o.splits || null, note: o.note || '' });
-            if (!o.review) t.guess = 'history';
-            // The bill, subscription or debt it paid (an uploaded card payment is a transfer now).
-            if (o.type === 'transfer' || o.cardId) Object.assign(t, { category: 'debt', cardId: o.cardId || o.toAccountId });
-            else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
-          } else autoLink(d, t);
-        } else autoLink(d, t);
+      const same = pool.filter((o) => o.date === t.date && Math.abs(o.amount - t.amount) < 0.005);
+      const o = same.find((y) => y.raw && y.raw === t.raw) || same.find((y) => y.type === t.type) || same[0];
+      if (o) pool.splice(pool.indexOf(o), 1);
+      const sameKind = o && (o.type === t.type || (o.type === 'transfer' && t.type === 'expense'));
+      // Keep: everything chosen before. Start fresh: the category you picked is the Pre-selected suggestion.
+      if (o && keep) t.payee = o.payee;
+      const picked = o && (!o.review || o.guess === 'history'); // chosen by you, not a guess
+      if (sameKind && (keep || picked)) {
+        Object.assign(t, { category: o.category, source: o.source });
+        if (keep) Object.assign(t, { splits: o.splits || null, note: o.note || '' });
+        if (picked) t.guess = 'history';
+        // The bill, subscription or debt it paid (an uploaded card payment is a transfer now).
+        if (o.type === 'transfer' || o.cardId) Object.assign(t, { category: 'debt', cardId: o.cardId || o.toAccountId });
+        else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
       } else autoLink(d, t);
       d.imports.push(t);
     }

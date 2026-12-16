@@ -16,6 +16,7 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 
 1. ✅ Review (by store and one at a time) shows each transaction's description exactly as the bank file has it (e.g. "PAYMENT TO AVANT INC"), with no "On the bank file:" label. PDFs: wrapped descriptions are joined and a Category column is left out; CSV: the description column is picked over a category column; photos read the same way as PDFs
+2. ✅ Rescan › "Start fresh" suggests the category you picked before for each transaction (in the Pre-selected bubble), for you to confirm
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
