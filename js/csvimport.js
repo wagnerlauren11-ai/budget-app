@@ -214,6 +214,7 @@ const isCreditAcct = (s, id) => s.accounts.find((a) => a.id === id)?.type === 'c
 export async function rescanFile(store, fileId, keep) {
   const s = store.state;
   const rec = s.bankFiles.find((f) => f.id === fileId);
+  if (rec?.role === 'ref') throw new Error('This file only adds descriptions, so there is nothing to rescan.');
   const saved = rec && await getFile(rec.id);
   if (!saved) throw new Error('This file isn\'t saved on this device. Attach it again first.');
   const file = new File([saved.blob], saved.name || rec.name, { type: saved.type || '' });
@@ -237,16 +238,21 @@ export async function rescanFile(store, fileId, keep) {
       if (o) pool.splice(pool.indexOf(o), 1);
       const sameKind = o && (o.type === t.type || (o.type === 'transfer' && t.type === 'expense'));
       // Keep: everything chosen before. Start fresh: the category you picked is the Pre-selected suggestion.
+      // A description another file filled in (cross-referencing) stays with the transaction.
+      const ref = o?.refDesc ? o : null;
+      if (ref) Object.assign(t, { refDesc: ref.refDesc, refFileId: ref.refFileId || null, refCheck: !!ref.refCheck });
       if (o && keep) t.payee = o.payee;
       const picked = o && (!o.review || o.guess === 'history'); // chosen by you, not a guess
       if (sameKind && (keep || picked)) {
+        if (ref && !keep) t.payee = renamedPayee(d, cleanPayee(ref.refDesc));
         Object.assign(t, { category: o.category, source: o.source });
         if (keep) Object.assign(t, { splits: o.splits || null, note: o.note || '' });
         if (picked) t.guess = 'history';
         // The bill, subscription or debt it paid (an uploaded card payment is a transfer now).
         if (o.type === 'transfer' || o.cardId) Object.assign(t, { category: 'debt', cardId: o.cardId || o.toAccountId });
         else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
-      } else autoLink(d, t);
+      } else if (ref) applyRef(d, t, ref.refDesc, ref.refFileId, ref.refCheck);
+      else autoLink(d, t);
       d.imports.push(t);
     }
     const r = d.bankFiles.find((f) => f.id === rec.id);
@@ -270,7 +276,43 @@ export async function keepFile(store, fileId, file) {
   }
 }
 
+// ---------- Cross-referencing ----------
+// A second document (like a Zelle activity screenshot) can fill in descriptions for a statement's
+// lines that don't say much ("Transfer from Zelle"). Same amount, dates up to 3 days apart.
+// Transfer-looking lines are matched first; any other line only when no transfer line fits.
+export const TRANSFER_WORDS = /zelle|transfer|xfer|venmo|cash ?app|paypal|apple ?cash|p2p/i;
+const DAY = 86400000;
+
+export function crossReference(txItems, refItems) {
+  const pairs = [];
+  refItems.forEach((r, ri) => txItems.forEach((x, xi) => {
+    if (Math.abs(x.amount - r.amount) >= 0.005) return;
+    const days = Math.abs(parseDate(x.date) - parseDate(r.date)) / DAY;
+    if (days > 3.5) return;
+    const transfer = TRANSFER_WORDS.test(x.raw || x.payee || '');
+    pairs.push({ ri, xi, transfer, days, sameType: x.type === r.type });
+  }));
+  pairs.sort((a, b) => (b.transfer - a.transfer) || (a.days - b.days) || (b.sameType - a.sameType));
+  const usedR = new Set();
+  const usedX = new Set();
+  const matches = [];
+  for (const m of pairs) {
+    if (usedR.has(m.ri) || usedX.has(m.xi)) continue;
+    usedR.add(m.ri); usedX.add(m.xi);
+    matches.push(m);
+  }
+  return { matches, unmatched: refItems.filter((_, ri) => !usedR.has(ri)) };
+}
+
+// Where a cross-referenced description came from, for the label in Review.
+export function refLabel(t) {
+  const m = (t.raw || '').match(/zelle|venmo|cash ?app|paypal|apple ?cash/i);
+  return m ? m[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : 'Other file';
+}
+
 // ---------- Dialog ----------
+// Several files can be imported at once, each into its own account. With two or more, the app asks
+// whether to cross-reference them: each file is then "Transactions" or "Descriptions only".
 export function openCsvImport(store, defaultAccountId) {
   const s = store.state;
   const accounts = s.accounts.filter((a) => !a.archived);
@@ -278,158 +320,250 @@ export function openCsvImport(store, defaultAccountId) {
     toast('Add an account first (Money › Accounts)');
     return;
   }
-  const st = { prep: null, file: null, rows: [], headers: [], cols: null, items: [], flip: false };
+  // files: { file, kind, prep, err, accountId, role ('tx' | 'ref'), cols, flip, items, open }
+  const st = { files: [], xref: null, unmatched: new Map() };
+  const ACCEPT = '.pdf,application/pdf,.csv,text/csv,text/plain,image/*';
+  const dateLabel = (d) => parseDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
   openDialog({
     title: 'Import from bank file',
     submitLabel: 'Import',
     body: `
-      <p class="muted small">Choose a statement (PDF), a CSV download from your bank or card website, or a photo or screenshot of a statement. The file stays on this device.</p>
+      <p class="muted small">Choose one or more files: PDF statements, CSV downloads from your bank or card website, or photos and screenshots. You can mix types. The files stay on this device.</p>
       <label class="field">Account
         <select name="accountId">${options(accounts, defaultAccountId || accounts[0].id)}</select>
       </label>
-      <label class="field">Bank statement (PDF, CSV or photo)
-        <input name="file" type="file" accept=".pdf,application/pdf,.csv,text/csv,text/plain,image/*">
+      <label class="field">Files (PDF, CSV or photo)
+        <input name="file" type="file" multiple accept="${ACCEPT}">
       </label>
-      <div data-mapping hidden></div>
-      <div data-preview></div>`,
+      <div data-xref hidden></div>
+      <div data-files></div>`,
     onOpen(form) {
       const el = form.elements;
-      const mapping = form.querySelector('[data-mapping]');
-      const preview = form.querySelector('[data-preview]');
+      const xrefBox = form.querySelector('[data-xref]');
+      const filesBox = form.querySelector('[data-files]');
+      const usable = () => st.files.filter((f) => f.prep);
+      const crossing = () => st.xref === true && usable().length >= 2;
+      const roleOf = (f) => (crossing() ? f.role : 'tx');
 
-      const colSelect = (name, label, val, optional) => `
+      const colSelect = (f, n, key, label, optional) => `
         <label class="field">${label}
-          <select name="${name}">
-            ${optional ? `<option value="-1" ${val < 0 ? 'selected' : ''}>(none)</option>` : ''}
-            ${st.headers.map((h, i) => `<option value="${i}" ${i === val ? 'selected' : ''}>${escapeHtml(h || `Column ${i + 1}`)}</option>`).join('')}
+          <select data-col="${key}" data-f="${n}">
+            ${optional ? `<option value="-1" ${f.cols[key] < 0 ? 'selected' : ''}>(none)</option>` : ''}
+            ${f.prep.headers.map((h, i) => `<option value="${i}" ${i === f.cols[key] ? 'selected' : ''}>${escapeHtml(h || `Column ${i + 1}`)}</option>`).join('')}
           </select>
         </label>`;
 
-      const renderMapping = () => {
-        const c = st.cols;
-        mapping.hidden = false;
-        if (st.prep.parsed) {
-          mapping.innerHTML = `
-            <p class="muted small">Read from a ${st.prep.kind === 'pdf' ? 'PDF statement' : 'photo'}. Check the list below; untick anything that isn't a real transaction.</p>
-            <label class="check"><input type="checkbox" name="flip" ${st.flip ? 'checked' : ''}> Money in and money out are swapped</label>`;
-          return;
+      // Rows of every file, then the descriptions from "Descriptions only" files.
+      const recompute = () => {
+        for (const f of usable()) {
+          f.items = buildRows(store.state, rowsOf(f.prep, isCreditAcct(store.state, f.accountId)), f.cols, f.accountId, f.flip);
+          for (const x of f.items) { delete x.refDesc; delete x.refCheck; delete x.refFrom; }
         }
-        mapping.innerHTML = `
+        st.unmatched = new Map();
+        if (crossing()) {
+          const tx = usable().filter((f) => f.role === 'tx');
+          const all = tx.flatMap((f) => f.items);
+          for (const r of usable().filter((f) => f.role === 'ref')) {
+            const free = all.filter((x) => !x.refDesc);
+            const { matches, unmatched } = crossReference(free, r.items);
+            for (const m of matches) {
+              const x = free[m.xi];
+              x.refDesc = r.items[m.ri].raw;
+              x.refFrom = r;
+              x.refCheck = !m.transfer;
+            }
+            st.unmatched.set(r, unmatched);
+          }
+        }
+        render();
+      };
+
+      const fileCard = (f, n) => {
+        const kindName = { pdf: 'PDF statement', csv: 'CSV file', image: 'Photo' }[f.kind];
+        const head = `
+          <div class="xf-head">
+            <span><strong>${escapeHtml(f.file.name || 'File')}</strong><span class="muted small block">${kindName}</span></span>
+            <button type="button" class="btn-link" data-remove="${n}">Remove</button>
+          </div>`;
+        if (!f.prep) return `<div class="xf-card">${head}<p class="muted small">${f.err ? escapeHtml(f.err) : f.kind === 'image' ? 'Reading photo… this can take up to a minute.' : 'Reading…'}</p></div>`;
+        const role = roleOf(f);
+        const roleField = crossing() ? `
+          <div class="segmented full" role="radiogroup" aria-label="What this file is for">
+            ${[['tx', 'Transactions'], ['ref', 'Descriptions only']].map(([v, label]) => `<label class="seg-radio"><input type="radio" name="role-${n}" data-role="${n}" value="${v}" ${f.role === v ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+          </div>` : '';
+        if (role === 'ref') {
+          const un = st.unmatched.get(f) || [];
+          const found = f.items.length - un.length;
+          return `<div class="xf-card">${head}${roleField}
+            <p class="muted small">${f.items.length ? `${found} of ${f.items.length} line${f.items.length === 1 ? '' : 's'} matched a transaction. Nothing from this file is added on its own.` : 'No lines with a date and amount were found in this file.'}</p>
+            ${un.length ? `<details class="csv-cols"><summary>No match on the statement (${un.length}, not added)</summary>
+              <div class="csv-list">${un.map((x) => `<div class="csv-row off"><div class="csv-main"><div class="csv-top"><span class="entry-title">${escapeHtml(x.raw || x.payee)}</span><span class="amt">${money(x.amount)}</span></div><div class="csv-sub muted small">${dateLabel(x.date)}</div></div></div>`).join('')}</div>
+            </details>` : ''}
+          </div>`;
+        }
+        const c = f.cols;
+        const mapping = f.prep.parsed ? `
+            <label class="check"><input type="checkbox" data-flip="${n}" ${f.flip ? 'checked' : ''}> Money in and money out are swapped</label>` : `
           <details class="csv-cols" ${c.date < 0 || c.desc < 0 || (c.amount < 0 && c.debit < 0 && c.credit < 0) ? 'open' : ''}>
             <summary>Columns in this file</summary>
             <div class="csv-col-grid">
-              ${colSelect('cDate', 'Date', c.date)}
-              ${colSelect('cDesc', 'Description', c.desc)}
-              ${colSelect('cAmount', 'Amount', c.amount, true)}
-              ${colSelect('cDebit', 'Money out (if separate)', c.debit, true)}
-              ${colSelect('cCredit', 'Money in (if separate)', c.credit, true)}
+              ${colSelect(f, n, 'date', 'Date')}
+              ${colSelect(f, n, 'desc', 'Description')}
+              ${colSelect(f, n, 'amount', 'Amount', true)}
+              ${colSelect(f, n, 'debit', 'Money out (if separate)', true)}
+              ${colSelect(f, n, 'credit', 'Money in (if separate)', true)}
             </div>
           </details>
-          ${c.amount >= 0 ? `
-          <label class="check"><input type="checkbox" name="flip" ${st.flip ? 'checked' : ''}> Purchases show as positive numbers in this file</label>` : ''}`;
+          ${c.amount >= 0 ? `<label class="check"><input type="checkbox" data-flip="${n}" ${f.flip ? 'checked' : ''}> Purchases show as positive numbers in this file</label>` : ''}`;
+        const sel = f.items.filter((x) => x.include).length;
+        const list = !f.items.length
+          ? `<p class="muted small">${f.prep.parsed ? `No transactions found in this ${f.kind === 'pdf' ? 'PDF' : 'photo'}. Try the CSV download from your bank instead.` : 'No transactions found. Check the columns above.'}</p>`
+          : `<details class="csv-cols" data-open="${n}" ${f.open || st.files.length === 1 ? 'open' : ''}>
+              <summary>${sel} of ${f.items.length} selected</summary>
+              <span class="muted small">Unticked: already in the app or card payments. You'll check categories on the next screen.</span>
+              <div class="csv-list">
+                ${f.items.map((x, i) => `
+                  <div class="csv-row ${x.include ? '' : 'off'}">
+                    <input type="checkbox" data-f="${n}" data-i="${i}" ${x.include ? 'checked' : ''} aria-label="Import ${escapeHtml(x.payee)}">
+                    <div class="csv-main">
+                      <div class="csv-top">
+                        <span class="entry-title">${escapeHtml(x.raw || x.payee)}</span>
+                        <span class="amt ${x.type === 'income' ? 'in' : ''}">${x.type === 'income' ? '+' : '&minus;'}${money(x.amount)}</span>
+                      </div>
+                      ${x.refDesc ? `<span class="raw-desc small">${escapeHtml(refLabel(x))}: ${escapeHtml(x.refDesc)}</span>` : ''}
+                      <div class="csv-sub muted small">
+                        ${dateLabel(x.date)}
+                        ${x.dup ? ' · <span class="chip warn">Looks already added</span>' : ''}
+                        ${x.cardPayment ? ' · <span class="chip neutral">Card payment or refund</span>' : ''}
+                        ${x.refDesc && x.refCheck ? ' · <span class="chip warn">Check this match</span>' : ''}
+                      </div>
+                    </div>
+                  </div>`).join('')}
+              </div>
+            </details>`;
+        return `<div class="xf-card">${head}${roleField}
+          ${st.files.length > 1 ? `<label class="field">Account<select data-acct="${n}">${options(accounts, f.accountId)}</select></label>` : ''}
+          ${f.prep.parsed ? `<p class="muted small">Read from a ${f.kind === 'pdf' ? 'PDF statement' : 'photo'}. Untick anything that isn't a real transaction.</p>` : ''}
+          ${mapping}${list}</div>`;
       };
 
-      const recompute = () => {
-        if (!st.prep) return;
-        st.rows = rowsOf(st.prep, isCreditAcct(store.state, el.accountId.value));
-        st.items = buildRows(store.state, st.rows, st.cols, el.accountId.value, st.flip);
-        renderPreview();
-      };
-
-      const renderPreview = () => {
-        if (!st.items.length) {
-          preview.innerHTML = st.prep.parsed
-            ? `<p class="muted">No transactions found in this ${st.prep.kind === 'pdf' ? 'PDF' : 'photo'}. Try the CSV download from your bank instead.</p>`
-            : '<p class="muted">No transactions found. Check the columns above.</p>';
-          return;
+      const render = () => {
+        const many = usable().length >= 2;
+        xrefBox.hidden = !many;
+        if (many) {
+          xrefBox.innerHTML = `
+            <div class="xf-ask">
+              <strong>Cross-reference these files?</strong>
+              <span class="muted small">One file can fill in descriptions for another, like a Zelle screenshot for statement lines that only say "Transfer from Zelle". Lines are matched by amount, up to 3 days apart.</span>
+              <label class="check"><input type="radio" name="xref" value="1" ${st.xref === true ? 'checked' : ''}> Yes, cross-reference them</label>
+              <label class="check"><input type="radio" name="xref" value="0" ${st.xref === false ? 'checked' : ''}> No, import each one on its own</label>
+            </div>`;
         }
-        const n = st.items.filter((x) => x.include).length;
-        preview.innerHTML = `
-          <div class="csv-summary">
-            <strong>${n} of ${st.items.length} selected</strong>
-            <span class="muted small">Unticked: already in the app or card payments. You'll check categories on the next screen.</span>
-          </div>
-          <div class="csv-list">
-            ${st.items.map((x, i) => `
-              <div class="csv-row ${x.include ? '' : 'off'}">
-                <input type="checkbox" data-i="${i}" ${x.include ? 'checked' : ''} aria-label="Import ${escapeHtml(x.payee)}">
-                <div class="csv-main">
-                  <div class="csv-top">
-                    <span class="entry-title">${escapeHtml(x.payee)}</span>
-                    <span class="amt ${x.type === 'income' ? 'in' : ''}">${x.type === 'income' ? '+' : '&minus;'}${money(x.amount)}</span>
-                  </div>
-                  <div class="csv-sub muted small">
-                    ${parseDate(x.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                    ${x.dup ? ' · <span class="chip warn">Looks already added</span>' : ''}
-                    ${x.cardPayment ? ' · <span class="chip neutral">Card payment or refund</span>' : ''}
-                  </div>
-                </div>
-              </div>`).join('')}
-          </div>`;
+        filesBox.innerHTML = st.files.map(fileCard).join('');
       };
 
-      el.file.addEventListener('change', async () => {
-        const file = el.file.files[0];
-        if (!file) return;
-        st.prep = null;
-        st.file = null;
-        st.rows = [];
-        st.items = [];
-        mapping.hidden = true;
-        const kind = fileKind(file);
-        preview.innerHTML = kind === 'csv' ? '' : `<p class="muted">${kind === 'pdf' ? 'Reading statement…' : 'Reading photo… this can take up to a minute.'}</p>`;
-        try {
-          st.prep = await readBankFile(file, isCreditAcct(store.state, el.accountId.value));
-        } catch (err) {
-          preview.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
-          return;
-        }
-        st.file = file;
-        st.headers = st.prep.headers;
-        st.cols = st.prep.cols;
-        st.flip = st.prep.flip;
-        renderMapping();
+      const addFiles = async (list) => {
+        const added = [...list].map((file) => {
+          const kind = fileKind(file);
+          return { file, kind, prep: null, err: '', accountId: el.accountId.value, role: kind === 'image' ? 'ref' : 'tx', items: [], open: false };
+        });
+        st.files.push(...added);
+        render();
+        await Promise.all(added.map(async (f) => {
+          try {
+            f.prep = await readBankFile(f.file, isCreditAcct(store.state, f.accountId));
+            f.cols = { ...f.prep.cols };
+            f.flip = f.prep.flip;
+          } catch (err) {
+            f.err = err.message || 'This file could not be read.';
+          }
+          if (st.files.includes(f)) recompute();
+        }));
+      };
+
+      el.file.addEventListener('change', () => {
+        const list = el.file.files;
+        if (list?.length) addFiles(list);
+        el.file.value = ''; // so more files can be added, or the same one picked again
+      });
+
+      form.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-remove]');
+        if (!b) return;
+        st.files.splice(+b.dataset.remove, 1);
         recompute();
       });
+      form.addEventListener('toggle', (e) => {
+        const d = e.target;
+        if (d.dataset?.open != null && st.files[+d.dataset.open]) st.files[+d.dataset.open].open = d.open;
+      }, true);
 
       form.addEventListener('change', (e) => {
         const t = e.target;
-        if (t.name === 'accountId') recompute();
-        else if (t.name === 'flip') { st.flip = t.checked; recompute(); }
-        else if (/^c(Date|Desc|Amount|Debit|Credit)$/.test(t.name)) {
-          const key = { cDate: 'date', cDesc: 'desc', cAmount: 'amount', cDebit: 'debit', cCredit: 'credit' }[t.name];
-          st.cols[key] = Number(t.value);
-          renderMapping();
+        const f = st.files[+(t.dataset.f ?? t.dataset.acct ?? t.dataset.role ?? t.dataset.flip)];
+        if (t.name === 'file') return;
+        if (t.name === 'accountId') {
+          // The top account is the default for every file (and for one file, its account).
+          for (const x of st.files) if (st.files.length === 1 || !x.acctSet) x.accountId = t.value;
           recompute();
-        } else if (t.dataset.i != null) {
-          st.items[+t.dataset.i].include = t.checked;
-          renderPreview();
+        } else if (t.name === 'xref') {
+          st.xref = t.value === '1';
+          const msg = form.querySelector('.form-error');
+          if (msg) msg.textContent = '';
+          recompute();
         }
+        else if (t.dataset.acct != null) { f.accountId = t.value; f.acctSet = true; recompute(); }
+        else if (t.dataset.role != null) { f.role = t.value; recompute(); }
+        else if (t.dataset.flip != null) { f.flip = t.checked; recompute(); }
+        else if (t.dataset.col) { f.cols[t.dataset.col] = Number(t.value); recompute(); }
+        else if (t.dataset.i != null) { f.items[+t.dataset.i].include = t.checked; f.open = true; render(); }
       });
     },
-    onSubmit(form) {
-      const accountId = form.elements.accountId.value;
-      const chosen = st.items.filter((x) => x.include);
-      if (!st.file) return 'Choose a statement file first.';
-      if (!chosen.length) return 'Tick at least one transaction to import.';
+    onSubmit() {
+      const ready = st.files.filter((f) => f.prep);
+      if (!st.files.length) return 'Choose a statement file first.';
+      if (st.files.some((f) => !f.prep && !f.err)) return 'Still reading a file. Try again in a moment.';
+      if (!ready.length) return 'None of these files could be read.';
+      if (ready.length >= 2 && st.xref == null) return 'Choose whether to cross-reference these files.';
+      const crossing = st.xref === true;
+      const txFiles = ready.filter((f) => !crossing || f.role === 'tx');
+      if (!txFiles.length) return 'Mark at least one file as Transactions.';
+      const total = txFiles.reduce((n, f) => n + f.items.filter((x) => x.include).length, 0);
+      if (!total) return 'Tick at least one transaction to import.';
       const now = new Date().toISOString();
-      const fileId = uid();
+      const ids = new Map(ready.map((f) => [f, uid()]));
       store.update((d) => {
-        d.bankFiles.push({
-          id: fileId, name: st.file.name || 'Bank file', kind: st.prep.kind, accountId,
-          cols: { ...st.cols }, flip: st.flip, saved: false, importedAt: now,
-        });
-        for (const x of [...chosen].sort((a, b) => a.date.localeCompare(b.date))) {
-          const t = newImport(x, accountId, fileId, now);
-          autoLink(d, t);
-          d.imports.push(t);
+        for (const f of ready) {
+          const ref = crossing && f.role === 'ref';
+          d.bankFiles.push({
+            id: ids.get(f), name: f.file.name || 'Bank file', kind: f.prep.kind, accountId: ref ? null : f.accountId,
+            role: ref ? 'ref' : 'tx', cols: { ...f.cols }, flip: f.flip, saved: false, importedAt: now,
+          });
+        }
+        for (const f of txFiles) {
+          for (const x of f.items.filter((y) => y.include).sort((a, b) => a.date.localeCompare(b.date))) {
+            const t = newImport(x, f.accountId, ids.get(f), now);
+            if (x.refDesc) applyRef(d, t, x.refDesc, ids.get(x.refFrom), x.refCheck);
+            else autoLink(d, t);
+            d.imports.push(t);
+          }
         }
       });
-      keepFile(store, fileId, st.file);
-      toast(`Imported ${chosen.length} transaction${chosen.length === 1 ? '' : 's'}. Now check their categories.`);
+      for (const f of ready) keepFile(store, ids.get(f), f.file);
+      toast(`Imported ${total} transaction${total === 1 ? '' : 's'}. Now check their categories.`);
       setTimeout(() => { location.hash = '#/money/review'; }, 50);
       return undefined;
     },
   });
+}
+
+// A description from a cross-referenced file: the name and category guess come from it.
+function applyRef(d, t, refDesc, refFileId, refCheck) {
+  Object.assign(t, { refDesc, refFileId: refFileId || null, refCheck: !!refCheck });
+  t.payee = renamedPayee(d, cleanPayee(refDesc));
+  const g = t.type === 'expense' ? guessCategory(d, t.payee, refDesc) : guessSource(d, t.payee);
+  if (t.type === 'expense') t.category = g.category; else t.source = g.source;
+  t.guess = g.guess;
+  autoLink(d, t);
 }

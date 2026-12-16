@@ -17,6 +17,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 
 1. ✅ Review (by store and one at a time) shows each transaction's description exactly as the bank file has it (e.g. "PAYMENT TO AVANT INC"), with no "On the bank file:" label. PDFs: wrapped descriptions are joined and a Category column is left out; CSV: the description column is picked over a category column; photos read the same way as PDFs
 2. ✅ Rescan › "Start fresh" suggests the category you picked before for each transaction (in the Pre-selected bubble), for you to confirm
+3. ✅ Import several files at once (mix PDF, CSV and photos), each with its own account. With 2 or more, the app asks whether to cross-reference them: tag each file Transactions or Descriptions only (e.g. a Zelle screenshot). Lines match by amount, up to 3 days apart, transfer lines first; the Zelle description shows under the bank text, sets the name and category guess, and unmatched lines are listed but not added
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 

@@ -768,3 +768,9 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .cat-plus { width: 18px; text-align: center; font-weight: 700; color: var(--accent); flex: none; }
 .cat-row.sub.add .cat-name { color: var(--accent); }
 .cat-row.add .cat-name { color: var(--accent); }
+
+/* Import: several files, cross-referencing */
+.xf-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.xf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.xf-head strong { overflow-wrap: anywhere; }
+.xf-ask { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-top: 4px; border-radius: 12px; background: var(--accent-soft, rgba(0, 0, 0, 0.04)); }

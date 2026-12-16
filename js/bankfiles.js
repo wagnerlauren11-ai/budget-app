@@ -15,6 +15,8 @@ function counts(s, id) {
   };
 }
 
+const refUses = (s, id) => [...s.imports, ...s.transactions].filter((t) => t.refFileId === id).length;
+
 export function openBankFiles(store) {
   const s = store.state;
   const files = [...s.bankFiles].sort((a, b) => b.importedAt.localeCompare(a.importedAt));
@@ -34,14 +36,14 @@ export function openBankFiles(store) {
           <div class="file-row">
             <span>
               <strong>${escapeHtml(f.name)}</strong>
-              <span class="muted small block">${f.kind ? `${KIND[f.kind]} · ` : ''}${escapeHtml(acct(f.accountId))} · imported ${when(f.importedAt)}</span>
-              <span class="muted small block">${c.waiting ? `${c.waiting} waiting in Review` : ''}${c.waiting && c.uploaded ? ' · ' : ''}${c.uploaded ? `${c.uploaded} uploaded` : ''}${!c.waiting && !c.uploaded ? 'No transactions' : ''}</span>
+              <span class="muted small block">${f.kind ? `${KIND[f.kind]} · ` : ''}${f.role === 'ref' ? '' : `${escapeHtml(acct(f.accountId))} · `}imported ${when(f.importedAt)}</span>
+              <span class="muted small block">${f.role === 'ref' ? `Descriptions only · used for ${refUses(s, f.id)} transaction${refUses(s, f.id) === 1 ? '' : 's'}` : `${c.waiting ? `${c.waiting} waiting in Review` : ''}${c.waiting && c.uploaded ? ' · ' : ''}${c.uploaded ? `${c.uploaded} uploaded` : ''}${!c.waiting && !c.uploaded ? 'No transactions' : ''}`}</span>
               ${f.saved ? '' : '<span class="chip warn">File not saved on this device</span>'}
             </span>
             <span class="btn-row">
               ${f.saved
                 ? `<button type="button" class="btn secondary" data-view="${f.id}">View</button>
-                   <button type="button" class="btn secondary" data-rescan="${f.id}">Rescan</button>`
+                   ${f.role === 'ref' ? '' : `<button type="button" class="btn secondary" data-rescan="${f.id}">Rescan</button>`}`
                 : `<label class="btn secondary">Attach file<input type="file" hidden data-attach="${f.id}" accept=".pdf,application/pdf,.csv,text/csv,text/plain,image/*"></label>`}
               <button type="button" class="btn danger" data-del="${f.id}">Delete</button>
             </span>
