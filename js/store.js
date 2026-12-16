@@ -36,7 +36,8 @@ export const DEFAULT_CATEGORIES = [
   imports:       same shape as transactions: imported from a bank file and waiting in Review.
                  review (true = still to check). They don't count anywhere until "Upload all"
                  moves them into transactions.
-  bankFiles:     { id, name, kind: 'pdf'|'csv'|'image', accountId, cols, flip, saved, importedAt }
+  bankFiles:     { id, name, kind: 'pdf'|'csv'|'image', accountId, role: 'tx'|'ref', cols, flip, saved, importedAt }
+  noGroup:       { key, raw }  bank descriptions kept out of a store's group in Review
                  (the file itself is in IndexedDB, see js/filestore.js; saved false = not on this device)
   categories:    { id, name, auto?, archived? }
   budgetHistory: { categoryId: [{ from: 'YYYY-MM', amount }] }
@@ -90,12 +91,13 @@ function defaultState() {
     payeeNames: [],
     imports: [],
     bankFiles: [],
+    noGroup: [],
   };
 }
 
 const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
   'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules', 'payeeNames',
-  'imports', 'bankFiles'];
+  'imports', 'bankFiles', 'noGroup'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
 
 // Lists of names are kept A to Z (each page that needs another order, like cards by amount
