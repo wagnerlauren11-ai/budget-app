@@ -15,11 +15,12 @@ Status key: `[ ]` to do · `[~]` in progress · `[x]` done (finished items move 
 ### Next update (sent together when you say "send update")
 Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 
-1. ✅ Review by store: swipe a charge right (under "See N charges") to take it out of the group and send it to one-at-a-time review; the app asks whether to remember that description stays out of that store's group next time
+(empty)
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.19
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -31,6 +32,8 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.19 (Claude merged the pull requests)
+- [x] Review by store: swipe a charge right (under "See N charges") to take it out of the group and send it to one-at-a-time review; the app asks whether to remember that description stays out of that store's group next time
 - [x] Publish version 3.18 (Claude merged the pull request); checked on the phone
 - [x] Review (by store and one at a time) shows each transaction's description exactly as the bank file has it (e.g. "PAYMENT TO AVANT INC"), with no "On the bank file:" label. PDFs: wrapped descriptions are joined and a Category column is left out; CSV: the description column is picked over a category column; photos read the same way as PDFs
 - [x] Rescan › "Start fresh" suggests the category you picked before for each transaction (in the Pre-selected bubble), for you to confirm
