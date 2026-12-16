@@ -26,7 +26,8 @@ function groupsOf(s) {
   const map = new Map();
   for (const t of toReview(s)) {
     if (t.type !== 'expense') continue;
-    const k = storeKey(t.payee);
+    // Only charges with exactly the same bank description are grouped.
+    const k = descOf(t).trim().replace(/\s+/g, ' ');
     if (keptOut(s, t, k)) continue;
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(t);
@@ -97,7 +98,7 @@ function groupsView(s, groups, all) {
       <div class="card-head">
         <div>
           <h2>Review by store</h2>
-          <p class="muted small">${all.length} to review · ${groups.length} store${groups.length === 1 ? '' : 's'} with more than one charge. Set each store's category, then go one at a time through the rest.</p>
+          <p class="muted small">${all.length} to review · ${groups.length} group${groups.length === 1 ? '' : 's'} of charges with exactly the same description. Set each group's category, then go one at a time through the rest.</p>
         </div>
       </div>
       <div class="group-list">
