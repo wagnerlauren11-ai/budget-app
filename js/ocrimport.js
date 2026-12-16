@@ -30,8 +30,8 @@ async function readLines(blob) {
       for (const p of b.paragraphs || []) {
         for (const l of p.lines || []) {
           const tokens = (l.words || []).filter((w) => w.text.trim())
-            .map((w) => ({ t: w.text.trim(), x: (w.bbox.x0 + w.bbox.x1) / 2 }));
-          if (tokens.length) lines.push({ page: 1, y: l.bbox.y0, tokens });
+            .map((w) => ({ t: w.text.trim(), x: (w.bbox.x0 + w.bbox.x1) / 2, l: w.bbox.x0, r: w.bbox.x1 }));
+          if (tokens.length) lines.push({ page: 1, y: l.bbox.y0, h: l.bbox.y1 - l.bbox.y0, tokens });
         }
       }
     }
@@ -45,7 +45,7 @@ async function readLines(blob) {
     }
     return rows.map((r) => {
       r.tokens.sort((a, b) => a.x - b.x);
-      return { page: 1, tokens: r.tokens, text: r.tokens.map((t) => t.t).join(' ') };
+      return { page: 1, top: r.y, h: r.h || 20, tokens: r.tokens, text: r.tokens.map((t) => t.t).join(' ') };
     });
   } finally {
     await worker.terminate();

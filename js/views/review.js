@@ -8,6 +8,7 @@ import { openFixer } from '../attention.js';
 import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
 import { options } from '../ui.js';
 import { parseDate, round2 } from '../finance.js';
+import { refLabel } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
 
 const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {} };
@@ -102,6 +103,8 @@ function groupsView(s, groups, all) {
             <div class="group-top">
               <span class="group-name">
                 <strong>${escapeHtml(g.name)}</strong>
+                ${[...new Set(g.list.map((t) => t.raw).filter(Boolean))].map((r) => `<span class="raw-desc small">${escapeHtml(r)}</span>`).join('')}
+                ${[...new Set(g.list.filter((t) => t.refDesc).map((t) => `${refLabel(t)}: ${t.refDesc}`))].map((r) => `<span class="raw-desc small">${escapeHtml(r)}</span>`).join('')}
                 <span class="muted small block">${g.list.length} charges · ${money(g.total)}${mixed ? ` · mixed: ${Object.entries(g.counts).map(([c, n]) => `${n} ${escapeHtml(catName(s, c))}`).join(', ')}` : ''}</span>
               </span>
               ${g.unsure ? '<span class="chip warn">Check this</span>' : ''}
@@ -115,7 +118,7 @@ function groupsView(s, groups, all) {
               <summary class="small">See ${g.list.length} charges</summary>
               ${g.list.map((t) => `
                 <button type="button" class="entry-row" data-action="review-one" data-id="${t.id}">
-                  <span class="entry-main"><span class="entry-title">${escapeHtml(t.payee)}</span><span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))} · ${escapeHtml(catName(s, t.category))}</span></span>
+                  <span class="entry-main"><span class="entry-title">${escapeHtml(t.raw || t.payee)}</span>${refLine(t)}<span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span></span>
                   <span class="entry-nums"><span class="amt">&minus;${money(t.amount)}</span></span>
                 </button>`).join('')}
             </details>
@@ -241,7 +244,9 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
 }
 
 // The description exactly as the bank file had it.
-const rawLine = (t) => (t.raw ? `<span class="raw-desc muted small">On the bank file: ${escapeHtml(t.raw)}</span>` : '');
+// The description exactly as the bank file has it, and one another file filled in (cross-referencing).
+const refLine = (t) => (t.refDesc ? `<span class="raw-desc small">${escapeHtml(refLabel(t))}: ${escapeHtml(t.refDesc)}</span>` : '');
+const rawLine = (t) => `${t.raw ? `<span class="raw-desc small">${escapeHtml(t.raw)}</span>` : ''}${refLine(t)}${t.refDesc && t.refCheck && t.review ? '<span class="chip warn">Check this match</span>' : ''}`;
 
 // The due date choice for a picked bill or subscription.
 function dueBlock(s, t, linkId, due, dueAttr) {
