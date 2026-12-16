@@ -78,14 +78,16 @@ export function parseAmount(v) {
 // ---------- Column detection ----------
 const GUESS = {
   date: [/^(transaction |trans\.? |posted |post |posting )?date$/i, /date/i],
-  desc: [/^(description|payee|merchant|name|memo|details)$/i, /desc|payee|merchant|name/i],
+  desc: [/^original description$/i, /^(transaction )?(description|payee|merchant|name|memo|details)$/i, /desc|payee|merchant|details|memo|name/i],
   amount: [/^amount$/i, /amount/i],
   debit: [/^(debit|withdrawals?|money out|charges?)$/i, /debit|withdraw/i],
   credit: [/^(credit|deposits?|money in|payments?)$/i, /credit|deposit/i],
 };
+// A column of categories or account names is never the description.
+const NOT_DESC = /categor|type|account|status|bank|institution/i;
 function findCol(headers, key, exclude = []) {
   for (const re of GUESS[key]) {
-    const i = headers.findIndex((h, idx) => !exclude.includes(idx) && re.test(h));
+    const i = headers.findIndex((h, idx) => !exclude.includes(idx) && re.test(h) && (key !== 'desc' || !NOT_DESC.test(h)));
     if (i >= 0) return i;
   }
   return -1;

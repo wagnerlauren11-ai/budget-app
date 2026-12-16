@@ -30,7 +30,7 @@ async function readLines(buffer) {
     let cur = null;
     for (const it of parts) {
       if (cur && Math.abs(cur.y - it.y) <= Math.max(2, it.h * 0.4)) cur.parts.push(it);
-      else { cur = { page: p, y: it.y, parts: [it] }; lines.push(cur); }
+      else { cur = { page: p, y: it.y, h: it.h, parts: [it] }; lines.push(cur); }
     }
   }
   await task.destroy();
@@ -41,11 +41,13 @@ async function readLines(buffer) {
       let m;
       while ((m = re.exec(it.s))) {
         // Rough x of each word inside a text run, so amounts can be matched to columns.
-        const x = it.x + (it.s.length ? (m.index + m[0].length / 2) / it.s.length : 0) * it.w;
-        tokens.push({ t: m[0], x });
+        const per = it.s.length ? it.w / it.s.length : 0;
+        const x = it.x + (m.index + m[0].length / 2) * per;
+        tokens.push({ t: m[0], x, l: it.x + m.index * per, r: it.x + (m.index + m[0].length) * per });
       }
     }
-    return { page: l.page, tokens, text: tokens.map((t) => t.t).join(' ') };
+    // top: distance down the page, so lines can be matched with the ones just above and below.
+    return { page: l.page, top: -l.y, h: l.h || 10, tokens, text: tokens.map((t) => t.t).join(' ') };
   });
 }
 
@@ -134,12 +136,19 @@ export function parseStatementLines(lines, emptyMessage = 'This PDF has no reada
   let section = 0;
   let cols = null; // { inX, outX } from a header row like "Deposits  Withdrawals  Balance"
   let prevBal = null;
+  const info = lines.map((l) => ({ date: leadingDate(l.tokens), amounts: trailingAmounts(l.tokens).amounts.length }));
+  let catL = null; // left edge of a "Category" column, from a header row
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const { tokens, text } = line;
     const { amounts, end: amtStart } = trailingAmounts(tokens);
-    const date = leadingDate(tokens);
+    const date = info[i].date;
 
+    if (isHeaderRow(line)) {
+      const cat = tokens.find((t) => /^categor/i.test(t.t));
+      catL = cat ? (cat.l ?? cat.x) : null;
+    }
     if (!date) {
       if (START_BAL.test(text) && amounts.length) prevBal = amounts[amounts.length - 1];
       if (!amounts.length && tokens.length <= 10 && !/[.:]$/.test(text)) {
@@ -157,7 +166,8 @@ export function parseStatementLines(lines, emptyMessage = 'This PDF has no reada
     let start = date.used;
     const second = leadingDate(tokens, start);
     if (second) start += second.used;
-    const desc = tokens.slice(start, amtStart).map((t) => t.t).join(' ').trim();
+    const full = fullDescription(lines, info, i, start, amtStart, catL);
+    const desc = full.text;
     if (!desc) continue;
     if (SKIP.test(desc)) {
       if (START_BAL.test(desc)) prevBal = amounts[amounts.length - 1];
@@ -182,11 +192,80 @@ export function parseStatementLines(lines, emptyMessage = 'This PDF has no reada
     if (cols && Math.abs(cols.inX - cols.outX) > 20) colSign = Math.abs(amt.x - cols.inX) < Math.abs(amt.x - cols.outX) ? 1 : -1;
 
     entries.push({
-      date: isoDate(y, date.mo, date.d), desc, amount: amt.n,
+      date: isoDate(y, date.mo, date.d), desc, amount: amt.n, tail: full.tail, without: full.without, colL: full.colL,
       balSign, colSign, section, neg: amt.neg, plus: amt.plus, cr: amt.cr,
     });
   }
+  dropAlignedTails(entries);
   return { entries, hasNegatives: entries.some((e) => e.neg), hasPlus: entries.some((e) => e.plus) };
+}
+
+// ---------- The whole description, exactly as printed ----------
+const HEADER_WORD = /^(description|details|transaction|merchant|payee|memo)s?:?$/i;
+function isHeaderRow(line) {
+  return line.tokens.length <= 12 && line.tokens.some((t) => /^date:?$/i.test(t.t)) && line.tokens.some((t) => HEADER_WORD.test(t.t) || /^amount:?$/i.test(t.t));
+}
+const leftOf = (t) => t.l ?? t.x;
+const rightOf = (t) => t.r ?? t.x;
+
+// The description of the transaction on line i, as the statement prints it. A description can wrap
+// onto lines just above or below the line with the date and amount; those are joined in. A separate
+// "Category" column (from the header, or set apart to the right of the wrapped text) is left out.
+function fullDescription(lines, info, i, start, amtStart, catL) {
+  const line = lines[i];
+  const dateRight = rightOf(line.tokens[start - 1]);
+  const amtLeft = leftOf(line.tokens[amtStart] || { x: Infinity });
+  let own = line.tokens.slice(start, amtStart);
+  const gap = (line.h || 10) * 1.9;
+  // from: the line it would join on to (the date line, or the wrapped line next to it).
+  const belongs = (j, from) => {
+    const l = lines[j];
+    if (!l || l.page !== line.page || l.top == null || line.top == null) return false;
+    if (info[j].date || info[j].amounts || !l.tokens.length || isHeaderRow(l) || SKIP.test(l.text)) return false;
+    if (l.tokens.length <= 3 && (IN_WORDS.test(l.text) || OUT_WORDS.test(l.text))) return false; // a section heading
+    if (Math.abs(l.top - from.top) > gap) return false;
+    if (l.tokens.some((t) => leftOf(t) < dateRight - 2 || rightOf(t) > amtLeft + 2)) return false;
+    // Closer to another transaction's line? Then it's that one's.
+    for (const k of [j - 1, j + 1]) {
+      if (k === i || !lines[k] || !info[k].date || lines[k].page !== line.page) continue;
+      if (Math.abs(lines[k].top - l.top) < Math.abs(line.top - l.top)) return false;
+    }
+    return true;
+  };
+  const above = [];
+  for (let j = i - 1; j >= Math.max(0, i - 4) && belongs(j, above[0] || line); j--) above.unshift(lines[j]);
+  const below = [];
+  for (let j = i + 1; j <= Math.min(lines.length - 1, i + 4) && belongs(j, below[below.length - 1] || line); j++) below.push(lines[j]);
+  const extra = [...above, ...below].flatMap((l) => l.tokens);
+  if (catL != null) own = own.filter((t) => leftOf(t) < catL - 2);
+  let colL = null;
+  if (catL == null && extra.length) {
+    // Words on the date line set well apart to the right of the wrapped text are another column.
+    const right = Math.max(...extra.map(rightOf));
+    const kept = own.filter((t) => leftOf(t) <= right + 15);
+    if (kept.length < own.length) { colL = leftOf(own[kept.length]); own = kept; }
+  }
+  // A short run of words after a wide gap on the date line may be another column (like a category).
+  // It's dropped later if other transactions have one starting at the same place.
+  let tail = null;
+  const wide = Math.max(20, (line.h || 10) * 2);
+  for (let k = 1; k < own.length; k++) {
+    if (leftOf(own[k]) - rightOf(own[k - 1]) > wide && own.length - k <= 3) { tail = { l: leftOf(own[k]), n: own.length - k }; break; }
+  }
+  const words = [...above.flatMap((l) => l.tokens), ...own, ...below.flatMap((l) => l.tokens)].map((t) => t.t);
+  const all = words.length ? words : line.tokens.slice(start, amtStart).map((t) => t.t);
+  const ownEnd = above.reduce((a, l) => a + l.tokens.length, 0) + own.length;
+  return { text: all.join(' ').trim(), tail, colL, without: tail ? [...all.slice(0, ownEnd - tail.n), ...all.slice(ownEnd)].join(' ').trim() : null };
+}
+
+// Drop a trailing column (see fullDescription) when other transactions have one starting at the same place.
+function dropAlignedTails(entries) {
+  const cols = entries.map((e) => (e.colL != null ? e.colL : e.tail ? e.tail.l : null));
+  entries.forEach((e, n) => {
+    if (!e.tail || !e.without) return;
+    if (cols.some((c, m) => m !== n && c != null && Math.abs(c - e.tail.l) < 4)) e.desc = e.without;
+  });
+  for (const e of entries) { delete e.tail; delete e.without; delete e.colL; }
 }
 
 // Turn the entries into rows the CSV importer understands: [date, description, signed amount].

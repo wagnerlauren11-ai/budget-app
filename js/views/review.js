@@ -102,6 +102,7 @@ function groupsView(s, groups, all) {
             <div class="group-top">
               <span class="group-name">
                 <strong>${escapeHtml(g.name)}</strong>
+                ${[...new Set(g.list.map((t) => t.raw).filter(Boolean))].map((r) => `<span class="raw-desc small">${escapeHtml(r)}</span>`).join('')}
                 <span class="muted small block">${g.list.length} charges · ${money(g.total)}${mixed ? ` · mixed: ${Object.entries(g.counts).map(([c, n]) => `${n} ${escapeHtml(catName(s, c))}`).join(', ')}` : ''}</span>
               </span>
               ${g.unsure ? '<span class="chip warn">Check this</span>' : ''}
@@ -115,7 +116,7 @@ function groupsView(s, groups, all) {
               <summary class="small">See ${g.list.length} charges</summary>
               ${g.list.map((t) => `
                 <button type="button" class="entry-row" data-action="review-one" data-id="${t.id}">
-                  <span class="entry-main"><span class="entry-title">${escapeHtml(t.payee)}</span><span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))} · ${escapeHtml(catName(s, t.category))}</span></span>
+                  <span class="entry-main"><span class="entry-title">${escapeHtml(t.raw || t.payee)}</span><span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span></span>
                   <span class="entry-nums"><span class="amt">&minus;${money(t.amount)}</span></span>
                 </button>`).join('')}
             </details>
@@ -241,7 +242,7 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
 }
 
 // The description exactly as the bank file had it.
-const rawLine = (t) => (t.raw ? `<span class="raw-desc muted small">On the bank file: ${escapeHtml(t.raw)}</span>` : '');
+const rawLine = (t) => (t.raw ? `<span class="raw-desc small">${escapeHtml(t.raw)}</span>` : '');
 
 // The due date choice for a picked bill or subscription.
 function dueBlock(s, t, linkId, due, dueAttr) {
