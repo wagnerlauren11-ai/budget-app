@@ -6,7 +6,7 @@ import { uid, escapeHtml, money, toast } from './utils.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
 import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
-import { readStatementPdf, pdfRows } from './pdfimport.js';
+import { readStatementPdf, pdfRows, parseReferenceLines } from './pdfimport.js';
 import { readStatementImage } from './ocrimport.js';
 import { autoLink } from './paylink.js';
 import { saveFile, getFile } from './filestore.js';
@@ -304,6 +304,15 @@ export function crossReference(txItems, refItems) {
   return { matches, unmatched: refItems.filter((_, ri) => !usedR.has(ri)) };
 }
 
+// The lines of a "Descriptions only" file: for a PDF or photo, read loosely (an app's activity list
+// isn't laid out like a statement); whichever way finds more lines wins.
+function refLines(f) {
+  const strict = f.items.map((x) => ({ date: x.date, amount: x.amount, type: x.type, raw: x.raw || x.payee }));
+  if (!f.prep.parsed?.lines) return strict;
+  const loose = parseReferenceLines(f.prep.parsed.lines).map((e) => ({ date: e.date, amount: e.amount, type: e.neg ? 'expense' : 'income', raw: e.desc }));
+  return loose.length > strict.length ? loose : strict;
+}
+
 // Where a cross-referenced description came from, for the label in Review.
 export function refLabel(t) {
   const m = (t.raw || '').match(/zelle|venmo|cash ?app|paypal|apple ?cash/i);
@@ -343,8 +352,9 @@ export function openCsvImport(store, defaultAccountId) {
       const xrefBox = form.querySelector('[data-xref]');
       const filesBox = form.querySelector('[data-files]');
       const usable = () => st.files.filter((f) => f.prep);
-      const crossing = () => st.xref === true && usable().length >= 2;
-      const roleOf = (f) => (crossing() ? f.role : 'tx');
+      // One file can be "Descriptions only" too: it fills in transactions already in the app.
+      const crossing = () => st.xref === true && usable().length >= 1;
+      const roleOf = (f) => (!crossing() ? 'tx' : usable().length === 1 ? 'ref' : f.role);
 
       const colSelect = (f, n, key, label, optional) => `
         <label class="field">${label}
@@ -361,20 +371,30 @@ export function openCsvImport(store, defaultAccountId) {
           for (const x of f.items) { delete x.refDesc; delete x.refCheck; delete x.refFrom; }
         }
         st.unmatched = new Map();
+        st.existing = [];
         if (crossing()) {
-          const tx = usable().filter((f) => f.role === 'tx');
-          const all = tx.flatMap((f) => f.items);
-          for (const r of usable().filter((f) => f.role === 'ref')) {
+          const tx = usable().filter((f) => roleOf(f) === 'tx');
+          // New lines being imported, then transactions already in the app (waiting or uploaded)
+          // that don't have a description from another file yet.
+          const app = [...store.state.imports, ...store.state.transactions]
+            .filter((t) => !t.refDesc && t.type !== 'transfer')
+            .map((t) => ({ date: t.date, amount: t.amount, type: t.type, raw: t.raw || t.payee, existing: t }));
+          const all = [...tx.flatMap((f) => f.items.filter((x) => x.include)), ...app];
+          for (const r of usable().filter((f) => roleOf(f) === 'ref')) {
+            const lines = refLines(r);
             const free = all.filter((x) => !x.refDesc);
-            const { matches, unmatched } = crossReference(free, r.items);
+            const { matches, unmatched } = crossReference(free, lines);
             for (const m of matches) {
               const x = free[m.xi];
-              x.refDesc = r.items[m.ri].raw;
+              x.refDesc = lines[m.ri].raw;
               x.refFrom = r;
               x.refCheck = !m.transfer;
+              lines[m.ri].matched = x;
             }
+            r.refLines = lines;
             st.unmatched.set(r, unmatched);
           }
+          st.existing = app.filter((x) => x.refDesc);
         }
         render();
       };
@@ -388,18 +408,21 @@ export function openCsvImport(store, defaultAccountId) {
           </div>`;
         if (!f.prep) return `<div class="xf-card">${head}<p class="muted small">${f.err ? escapeHtml(f.err) : f.kind === 'image' ? 'Reading photo… this can take up to a minute.' : 'Reading…'}</p></div>`;
         const role = roleOf(f);
-        const roleField = crossing() ? `
+        const roleField = crossing() && usable().length >= 2 ? `
           <div class="segmented full" role="radiogroup" aria-label="What this file is for">
             ${[['tx', 'Transactions'], ['ref', 'Descriptions only']].map(([v, label]) => `<label class="seg-radio"><input type="radio" name="role-${n}" data-role="${n}" value="${v}" ${f.role === v ? 'checked' : ''}><span>${label}</span></label>`).join('')}
           </div>` : '';
         if (role === 'ref') {
-          const un = st.unmatched.get(f) || [];
-          const found = f.items.length - un.length;
+          const lines = f.refLines || [];
+          const found = lines.filter((x) => x.matched).length;
+          const inApp = lines.filter((x) => x.matched?.existing).length;
           return `<div class="xf-card">${head}${roleField}
-            <p class="muted small">${f.items.length ? `${found} of ${f.items.length} line${f.items.length === 1 ? '' : 's'} matched a transaction. Nothing from this file is added on its own.` : 'No lines with a date and amount were found in this file.'}</p>
-            ${un.length ? `<details class="csv-cols"><summary>No match on the statement (${un.length}, not added)</summary>
-              <div class="csv-list">${un.map((x) => `<div class="csv-row off"><div class="csv-main"><div class="csv-top"><span class="entry-title">${escapeHtml(x.raw || x.payee)}</span><span class="amt">${money(x.amount)}</span></div><div class="csv-sub muted small">${dateLabel(x.date)}</div></div></div>`).join('')}</div>
-            </details>` : ''}
+            ${!lines.length ? '<p class="chip warn">No lines with a date and amount were found in this file.</p>'
+              : `<p class="muted small">${found} of ${lines.length} line${lines.length === 1 ? '' : 's'} matched a transaction${inApp ? ` (${inApp} already in the app)` : ''}. Nothing from this file is added on its own.</p>
+            ${!found ? '<p class="chip warn">Nothing matched. Matches need the same amount, up to 3 days apart. Check the dates and amounts read below.</p>' : ''}
+            <details class="csv-cols" ${!found ? 'open' : ''}><summary>What was read (${lines.length} line${lines.length === 1 ? '' : 's'})</summary>
+              <div class="csv-list">${lines.map((x) => `<div class="csv-row ${x.matched ? '' : 'off'}"><div class="csv-main"><div class="csv-top"><span class="entry-title">${escapeHtml(x.raw)}</span><span class="amt">${money(x.amount)}</span></div><div class="csv-sub muted small">${dateLabel(x.date)} · ${x.matched ? `matched: ${escapeHtml(x.matched.raw || x.matched.payee || '')}${x.matched.existing ? ' (already in the app)' : ''}` : 'no match, not added'}</div></div></div>`).join('')}</div>
+            </details>`}
           </div>`;
         }
         const c = f.cols;
@@ -450,7 +473,11 @@ export function openCsvImport(store, defaultAccountId) {
 
       const render = () => {
         const many = usable().length >= 2;
-        xrefBox.hidden = !many;
+        xrefBox.hidden = !usable().length;
+        if (usable().length === 1) {
+          xrefBox.innerHTML = `
+            <label class="check"><input type="checkbox" name="xrefOne" ${st.xref ? 'checked' : ''}> Descriptions only: use this file to add descriptions to transactions already in the app (like a Zelle screenshot)</label>`;
+        }
         if (many) {
           xrefBox.innerHTML = `
             <div class="xf-ask">
@@ -507,7 +534,8 @@ export function openCsvImport(store, defaultAccountId) {
           // The top account is the default for every file (and for one file, its account).
           for (const x of st.files) if (st.files.length === 1 || !x.acctSet) x.accountId = t.value;
           recompute();
-        } else if (t.name === 'xref') {
+        } else if (t.name === 'xrefOne') { st.xref = t.checked; recompute(); }
+        else if (t.name === 'xref') {
           st.xref = t.value === '1';
           const msg = form.querySelector('.form-error');
           if (msg) msg.textContent = '';
@@ -527,15 +555,19 @@ export function openCsvImport(store, defaultAccountId) {
       if (!ready.length) return 'None of these files could be read.';
       if (ready.length >= 2 && st.xref == null) return 'Choose whether to cross-reference these files.';
       const crossing = st.xref === true;
-      const txFiles = ready.filter((f) => !crossing || f.role === 'tx');
-      if (!txFiles.length) return 'Mark at least one file as Transactions.';
+      const isRef = (f) => crossing && (ready.length === 1 || f.role === 'ref');
+      const txFiles = ready.filter((f) => !isRef(f));
+      const existing = crossing ? st.existing : [];
       const total = txFiles.reduce((n, f) => n + f.items.filter((x) => x.include).length, 0);
-      if (!total) return 'Tick at least one transaction to import.';
+      if (!total && !existing.length) {
+        if (crossing && !txFiles.length) return 'Nothing in this file matched a transaction, so there is nothing to add.';
+        return 'Tick at least one transaction to import.';
+      }
       const now = new Date().toISOString();
       const ids = new Map(ready.map((f) => [f, uid()]));
       store.update((d) => {
         for (const f of ready) {
-          const ref = crossing && f.role === 'ref';
+          const ref = isRef(f);
           d.bankFiles.push({
             id: ids.get(f), name: f.file.name || 'Bank file', kind: f.prep.kind, accountId: ref ? null : f.accountId,
             role: ref ? 'ref' : 'tx', cols: { ...f.cols }, flip: f.flip, saved: false, importedAt: now,
@@ -549,9 +581,17 @@ export function openCsvImport(store, defaultAccountId) {
             d.imports.push(t);
           }
         }
+        // Transactions already in the app get the description too.
+        for (const x of existing) {
+          const t = d.imports.find((y) => y.id === x.existing.id) || d.transactions.find((y) => y.id === x.existing.id);
+          if (!t) continue;
+          if (t.review) applyRef(d, t, x.refDesc, ids.get(x.refFrom), x.refCheck);
+          else Object.assign(t, { refDesc: x.refDesc, refFileId: ids.get(x.refFrom) || null, refCheck: !!x.refCheck });
+        }
       });
       for (const f of ready) keepFile(store, ids.get(f), f.file);
-      toast(`Imported ${total} transaction${total === 1 ? '' : 's'}. Now check their categories.`);
+      const extra = existing.length ? `${total ? ' ' : ''}Added descriptions to ${existing.length} transaction${existing.length === 1 ? '' : 's'} already in the app.` : '';
+      toast(`${total ? `Imported ${total} transaction${total === 1 ? '' : 's'}. Now check their categories.` : ''}${extra}`);
       setTimeout(() => { location.hash = '#/money/review'; }, 50);
       return undefined;
     },
