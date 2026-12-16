@@ -1,7 +1,7 @@
 // Bump this with every update you publish (and bump CACHE in sw.js to match).
 // APP_UPDATED is the local date and time of the update: 'YYYY-MM-DDTHH:MM'.
-export const APP_VERSION = '3.20';
-export const APP_UPDATED = '2026-12-15T21:24';
+export const APP_VERSION = '3.21';
+export const APP_UPDATED = '2026-12-15T22:41';
 
 export function versionLabel() {
   const d = new Date(APP_UPDATED.length > 10 ? APP_UPDATED : `${APP_UPDATED}T12:00`);

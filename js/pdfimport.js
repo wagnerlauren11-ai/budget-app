@@ -125,7 +125,8 @@ function isoDate(y, mo, d) {
 // ---------- Reading the statement ----------
 // Returns { entries, hasNegatives } where each entry has a sign hint (+1 in, -1 out, 0 unknown).
 export async function readStatementPdf(buffer) {
-  return parseStatementLines(await readLines(buffer));
+  const lines = await readLines(buffer);
+  return { ...parseStatementLines(lines), lines };
 }
 
 // lines: [{ tokens: [{ t: word, x }], text }] from a PDF or a photo.
@@ -286,4 +287,92 @@ export function pdfRows(parsed, isCredit) {
     else sign = isCredit || !parsed.hasNegatives ? -1 : 1;
     return [e.date, e.desc, String(sign * e.amount)];
   });
+}
+
+// ---------- Reading a "Descriptions only" file (cross-referencing) ----------
+// Apps like Zelle list activity loosely: the name and amount on one line, the date (or "Today")
+// on the line above or below, a memo on another line. Each amount becomes one entry; the date is
+// the nearest one in its block, and the description is the rest of the block's words.
+const MONEY = /^[-–−+]?\$[-–−+]?\d{1,3}(,?\d{3})*(\.\d{2})?$|^[-–−+]?\d{1,3}(,?\d{3})*\.\d{2}$/;
+const STATUS = /^(completed?|sent|received|pending|delivered|processing|paid|requested|cancell?ed|failed|•|·|-|–)$/i;
+
+function findDate(tokens, now) {
+  for (let k = 0; k < tokens.length; k++) {
+    const w = tokens[k].t.replace(/[,·•]$/, '');
+    if (/^today$/i.test(w)) return { iso: isoOf(now), at: k, used: 1 };
+    if (/^yesterday$/i.test(w)) return { iso: isoOf(new Date(now.getTime() - 86400000)), at: k, used: 1 };
+    const d = leadingDate(tokens.map((t) => ({ ...t, t: t.t.replace(/[·•]$/, '') })), k);
+    if (d) {
+      let y = d.y;
+      if (y == null) {
+        y = now.getFullYear();
+        if (new Date(y, d.mo - 1, d.d) > new Date(now.getTime() + 2 * 86400000)) y -= 1;
+      }
+      return { iso: isoDate(y, d.mo, d.d), at: k, used: d.used };
+    }
+  }
+  return null;
+}
+const isoOf = (d) => isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+
+export function parseReferenceLines(lines, now = new Date()) {
+  const end = statementEnd(lines);
+  const ref = end > now ? end : now;
+  const info = lines.map((l) => {
+    const amt = l.tokens.findIndex((t) => MONEY.test(t.t));
+    return { amt, date: findDate(l.tokens, ref) };
+  });
+  const amtLines = info.map((x, i) => (x.amt >= 0 ? i : -1)).filter((i) => i >= 0);
+  // Entries are set apart by bigger gaps between lines (or by a page change). Within a run of lines,
+  // each line belongs to the amount line above it (lines before the first one go with the first).
+  const gaps = lines.slice(1).map((l, i) => (l.page === lines[i].page && l.top != null && lines[i].top != null ? l.top - lines[i].top : Infinity));
+  const finite = gaps.filter((g) => Number.isFinite(g) && g > 0).sort((x, y) => x - y);
+  const typical = finite.length ? finite[Math.floor(finite.length / 2)] : Infinity;
+  const owner = lines.map(() => -1);
+  let run = [];
+  const close = () => {
+    const amts = run.filter((i) => info[i].amt >= 0);
+    if (amts.length) {
+      for (const i of run) {
+        const above = amts.filter((a) => a <= i);
+        owner[i] = above.length ? above[above.length - 1] : amts[0];
+      }
+    }
+    run = [];
+  };
+  lines.forEach((_, i) => {
+    if (i > 0 && gaps[i - 1] > typical * 1.5) close();
+    run.push(i);
+  });
+  close();
+  const entries = [];
+  for (const a of amtLines) {
+    const block = lines.map((l, i) => i).filter((i) => owner[i] === a);
+    let date = info[a].date;
+    if (!date) {
+      const near = block.filter((i) => info[i].date).sort((x, y) => Math.abs(x - a) - Math.abs(y - a))[0];
+      date = near != null ? info[near].date : null;
+      if (!date) { // a date heading further up, like "Dec 3, 2026"
+        for (let i = a - 1; i >= 0 && !date; i--) if (info[i].date && info[i].amt < 0 && lines[i].tokens.length <= 4) date = info[i].date;
+      }
+    }
+    if (!date) continue;
+    const words = [];
+    for (const i of block) {
+      const toks = lines[i].tokens;
+      const d = info[i].date;
+      toks.forEach((t, k) => {
+        if (i === a && k === info[a].amt) return;
+        if (d && k >= d.at && k < d.at + d.used) return;
+        if (STATUS.test(t.t) || /^[$\-–−+·•]$/.test(t.t)) return;
+        words.push(t.t);
+      });
+    }
+    const t = lines[a].tokens[info[a].amt].t;
+    const v = amountValue(t);
+    const desc = words.join(' ').replace(/\s+/g, ' ').trim();
+    if (!desc || !v.n) continue;
+    entries.push({ date: date.iso, desc, amount: v.n, neg: v.neg, plus: v.plus });
+  }
+  return entries;
 }

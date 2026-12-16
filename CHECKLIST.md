@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.20
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.21
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.21 (Claude merged the pull request)
+- [x] "+ Add new income source…" in Review (one at a time and Check and upload) and in Add transaction
+- [x] Cross-referencing fixed: Zelle-style screenshots are read loosely (name, amount, date and memo on separate lines; "Today"/"Yesterday"; dates without a year), a single file can be "Descriptions only" for transactions already in the app, and the file card lists what was read and what matched
 - [x] Publish version 3.20 (Claude merged the pull request)
 - [x] Review by store only groups charges with exactly the same description
 - [x] Publish version 3.19 (Claude merged the pull requests)

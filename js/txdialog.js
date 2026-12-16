@@ -59,7 +59,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}<option value="__new">+ Add a new debt…</option></select>
       </label>` : ''}
       <label class="field" data-show="income">Income source
-        <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}</select>
+        <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}<option value="__new">+ Add new income source…</option></select>
       </label>
       <label class="field">Date
         <input name="date" type="date" required value="${escapeHtml(v.date)}">
@@ -83,6 +83,17 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         el.linkId.innerHTML = `<option value="">None</option>${list.map((r) => `<option value="${r.id}" ${r.id === linkValue ? 'selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}<option value="__new">+ Add a new ${kind}…</option>`;
         if (!list.some((r) => r.id === linkValue)) el.linkId.value = '';
       };
+      let srcValue = el.source.value;
+      el.source.addEventListener('change', () => {
+        if (el.source.value !== '__new') { srcValue = el.source.value; return; }
+        el.source.value = srcValue;
+        openFixer('source', store, null, {
+          onSaved: (sid) => {
+            el.source.innerHTML = `${options(store.state.incomeSources, sid)}<option value="__new">+ Add new income source…</option>`;
+            srcValue = sid;
+          },
+        });
+      });
       let catValue = el.category.value;
       el.category.addEventListener('change', () => {
         if (el.category.value !== '__new') { catValue = el.category.value; fillLinks(); return; }
@@ -176,7 +187,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         payee: type === 'transfer' ? '' : storeName(el.payee.value),
         note: el.note.value.trim(),
         category: type === 'expense' ? el.category.value : null,
-        source: type === 'income' ? el.source.value : null,
+        source: type === 'income' && el.source.value !== '__new' ? el.source.value || null : null,
         toAccountId: type === 'transfer' ? el.toAccountId.value || null : null,
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
         goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,

@@ -1,5 +1,6 @@
 import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
 import { openDialog } from '../dialog.js';
+import { registerFixer } from '../attention.js';
 import { mergeSetup } from '../setup.js';
 import { versionLabel } from '../version.js';
 import { SCHEMES, swatch } from '../schemes.js';
@@ -234,7 +235,7 @@ export function renderSettings(main, store) {
   });
 }
 
-function sourceDialog(store, src) {
+function sourceDialog(store, src, { onSaved } = {}) {
   const s = store.state;
   const used = src && s.transactions.some((t) => t.source === src.id);
   openDialog({
@@ -252,8 +253,10 @@ function sourceDialog(store, src) {
       const name = form.elements.name.value.trim();
       if (!name) return 'Enter a name.';
       if (s.incomeSources.some((x) => x.id !== src?.id && x.name.toLowerCase() === name.toLowerCase())) return 'That source already exists.';
+      const id = src?.id || uid();
       if (src) store.patch('incomeSources', src.id, { name });
-      else store.add('incomeSources', { id: uid(), name });
+      else store.add('incomeSources', { id, name });
+      onSaved?.(id);
       return undefined;
     },
   });
@@ -280,3 +283,6 @@ function ruleDialog(store, rule) {
     },
   });
 }
+
+// Lets other pages add an income source on the spot (Review, Add transaction).
+registerFixer('source', sourceDialog);

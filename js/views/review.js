@@ -172,7 +172,7 @@ function singleView(s, all, groups) {
         <div class="muted small" style="margin-bottom:6px">Category</div>
         ${categoryList(s, t, picked)}` : `
         <label class="field">Income source
-          <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}</select>
+          <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}<option value="__new">+ Add new income source…</option></select>
         </label>`}
       <div class="review-buttons">
         <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
@@ -213,7 +213,7 @@ function overviewView(s) {
               ${t.type === 'expense'
                 ? (t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>`
                   : `<select data-ov-cat="${t.id}" aria-label="Category for ${escapeHtml(t.payee)}">${options(cats(s), t.category || 'other')}</select>`)
-                : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}</select>`}
+                : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}<option value="__new">+ Add new income source…</option></select>`}
               <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
             </div>
             ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
@@ -490,9 +490,20 @@ export function reviewChange(store, el) {
     });
     return false;
   }
-  if (el.dataset.ovSrc) {
+  if (el.dataset.ovSrc && el.value !== '__new') {
     store.update((st) => { const t = st.imports.find((x) => x.id === el.dataset.ovSrc); if (t) t.source = el.value || null; });
     return false;
+  }
+  if ((el.dataset.pickSrc || el.dataset.ovSrc) && el.value === '__new') {
+    const id = el.dataset.pickSrc || el.dataset.ovSrc;
+    const overview = !!el.dataset.ovSrc;
+    openFixer('source', store, null, {
+      onSaved: (sid) => {
+        if (overview) store.update((st) => { const t = st.imports.find((x) => x.id === id); if (t) t.source = sid; });
+        else { ui.picked[id] = sid; store.update(() => {}); }
+      },
+    });
+    return true; // back to the current choice until the new one is saved
   }
   if (el.dataset.pickSrc) { ui.picked[el.dataset.pickSrc] = el.value || null; return true; }
   if (el.dataset.groupCat) {

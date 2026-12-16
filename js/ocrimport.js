@@ -53,5 +53,6 @@ async function readLines(blob) {
 }
 
 export async function readStatementImage(blob) {
-  return parseStatementLines(await readLines(blob), 'No text could be read from this photo. Try a sharper, straight-on picture or a screenshot.');
+  const lines = await readLines(blob);
+  return { ...parseStatementLines(lines, 'No text could be read from this photo. Try a sharper, straight-on picture or a screenshot.'), lines };
 }
