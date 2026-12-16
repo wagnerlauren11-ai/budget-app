@@ -774,3 +774,10 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .xf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .xf-head strong { overflow-wrap: anywhere; }
 .xf-ask { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-top: 4px; border-radius: 12px; background: var(--accent-soft, rgba(0, 0, 0, 0.04)); }
+
+/* Review by store: swipe a charge right to take it out of the group */
+.swipe-row { touch-action: pan-y; transition: transform 0.15s ease, background 0.15s ease; position: relative; }
+.swipe-row.swiping { transition: none; background: var(--accent-soft); }
+.swipe-row.swipe-ready { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.swipe-hint { margin: 6px 0 2px; }
+.group-items { overflow-x: hidden; }

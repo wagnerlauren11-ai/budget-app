@@ -18,11 +18,16 @@ const catName = (s, id) => s.categories.find((c) => c.id === id)?.name || 'Other
 const acctName = (s, id) => s.accounts.find((a) => a.id === id)?.name || '';
 const dateLabel = (k) => parseDate(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+// Swiped out of its store group: just this time (t.ungrouped), or always (state.noGroup).
+const descOf = (t) => t.raw || t.payee || '';
+const keptOut = (s, t, k) => t.ungrouped || (s.noGroup || []).some((r) => r.key === k && r.raw === descOf(t));
+
 function groupsOf(s) {
   const map = new Map();
   for (const t of toReview(s)) {
     if (t.type !== 'expense') continue;
     const k = storeKey(t.payee);
+    if (keptOut(s, t, k)) continue;
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(t);
   }
@@ -114,10 +119,11 @@ function groupsView(s, groups, all) {
               <button class="btn" type="button" data-action="confirm-group" data-key="${escapeHtml(g.key)}">Confirm</button>
             </div>
             ${linkable(ui.picked[g.key] || g.suggested) ? linkFields(s, g.list[0], ui.picked[g.key] || g.suggested, groupLinkId(g), null, `data-group-link="${escapeHtml(g.key)}"`, null) : ''}
-            <details class="group-items">
+            <details class="group-items" ${ui.openGroup === g.key ? 'open' : ''} data-group-key="${escapeHtml(g.key)}">
               <summary class="small">See ${g.list.length} charges</summary>
+              <p class="muted small swipe-hint">Swipe a charge right if it doesn't belong here; it moves to one-at-a-time review.</p>
               ${g.list.map((t) => `
-                <button type="button" class="entry-row" data-action="review-one" data-id="${t.id}">
+                <button type="button" class="entry-row swipe-row" data-action="review-one" data-swipe-out="${t.id}" data-id="${t.id}">
                   <span class="entry-main"><span class="entry-title">${escapeHtml(t.raw || t.payee)}</span>${refLine(t)}<span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(acctName(s, t.accountId))}</span></span>
                   <span class="entry-nums"><span class="amt">&minus;${money(t.amount)}</span></span>
                 </button>`).join('')}
@@ -354,6 +360,15 @@ export function reviewClick(store, btn) {
       askRules(store, changed);
       return false;
     }
+    case 'swipe-out': {
+      const t = s.imports.find((x) => x.id === id);
+      if (!t) return true;
+      const g = groupsOf(s).find((x) => x.list.includes(t));
+      ui.openGroup = g && g.list.length > 2 ? g.key : null;
+      store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) x.ungrouped = true; });
+      if (g) askKeepOut(store, t, g);
+      return true;
+    }
     case 'review-one': {
       ui.phase = 'single';
       ui.skipped = toReview(s).filter((t) => t.id !== id).map((t) => t.id);
@@ -508,6 +523,66 @@ function askRules(store, list) {
   if (!list.length) return;
   const [[name, cat], ...rest] = list;
   askRule(store, name, cat, () => askRules(store, rest));
+}
+
+// After a swipe: keep this description out of the group next time too?
+function askKeepOut(store, t, g) {
+  openDialog({
+    title: 'Moved to one-at-a-time review',
+    submitLabel: 'Remember',
+    cancelLabel: 'Just this time',
+    body: `<p>Keep <strong>${escapeHtml(descOf(t))}</strong> out of the <strong>${escapeHtml(g.name)}</strong> group on future imports too?</p>`,
+    onSubmit() {
+      store.update((st) => {
+        st.noGroup = st.noGroup || [];
+        if (!st.noGroup.some((r) => r.key === g.key && r.raw === descOf(t))) st.noGroup.push({ key: g.key, raw: descOf(t) });
+      });
+      toast('Remembered');
+      return undefined;
+    },
+  });
+}
+
+// Swipe right on a charge in a store group (Review by store) to take it out of the group.
+let swipe = null;
+let swallowClickUntil = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest?.('[data-swipe-out]');
+    swipe = row ? { row, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, active: false } : null;
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dx = e.clientX - swipe.x;
+    const dy = e.clientY - swipe.y;
+    if (!swipe.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; } // scrolling
+      if (dx > 10 && dx > Math.abs(dy)) { swipe.active = true; swipe.row.classList.add('swiping'); }
+    }
+    if (swipe.active) {
+      swipe.dx = Math.max(0, dx);
+      swipe.row.style.transform = `translateX(${swipe.dx}px)`;
+      swipe.row.classList.toggle('swipe-ready', swipe.dx > swipe.row.offsetWidth * 0.35);
+    }
+  });
+  const end = (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const { row, active, dx } = swipe;
+    swipe = null;
+    if (!active) return;
+    swallowClickUntil = Date.now() + 500;
+    row.classList.remove('swiping', 'swipe-ready');
+    if (e.type === 'pointerup' && dx > row.offsetWidth * 0.35) {
+      row.style.transform = 'translateX(110%)';
+      setTimeout(() => { row.dataset.action = 'swipe-out'; row.click(); }, 150);
+    } else row.style.transform = '';
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+  // The tap that ends a swipe isn't a tap on the row.
+  document.addEventListener('click', (e) => {
+    if (e.isTrusted && Date.now() < swallowClickUntil && e.target.closest?.('[data-swipe-out]')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 }
 
 export function askRule(store, payee, category, next) {
