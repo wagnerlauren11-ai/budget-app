@@ -15,18 +15,27 @@ export const isRefundSource = (s, sourceId) => {
 // Plain "Other", Grocery Money, Refunds / payback, Borrowed funds and anything else don't.
 export const countsAsIncome = (s, sourceId) => /remote|babysit|other earned/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
 export const isGroceryMoneySource = (s, sourceId) => /grocer/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
-export const isRefund = (s, t) => t.type === 'income' && isRefundSource(s, t.source);
+// A deposit can be split between income sources: t.splits = [{ source, amount, note, refundOf }].
+// Everything that reads a deposit's source goes through these parts.
+export function incomeParts(t) {
+  if (t.type !== 'income') return [];
+  if (Array.isArray(t.splits) && t.splits.length > 1) return t.splits.map((p) => ({ source: p.source, amount: Number(p.amount) || 0, note: p.note || '', refundOf: p.refundOf || null }));
+  return [{ source: t.source, amount: Number(t.amount) || 0, note: '', refundOf: t.refundOf || null }];
+}
+export const isSplitIncome = (t) => t.type === 'income' && Array.isArray(t.splits) && t.splits.length > 1;
+export const isRefund = (s, t) => incomeParts(t).some((p) => isRefundSource(s, p.source));
 
 // Payback: you borrowed money ("Borrowed funds" income source, never counted as income) and a withdrawal in the
 // "Payback" category pays it back (t.paybackOf = the borrowed deposit's id). The payback counts as spending.
 export const isBorrowedSource = (s, sourceId) => /borrow/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
-export const isBorrowed = (s, t) => t.type === 'income' && isBorrowedSource(s, t.source);
+export const isBorrowed = (s, t) => incomeParts(t).some((p) => isBorrowedSource(s, p.source));
+export const borrowedAmount = (s, t) => r2(incomeParts(t).reduce((a, p) => a + (isBorrowedSource(s, p.source) ? p.amount : 0), 0));
 export const isPaybackCategory = (s, catId) => /pay ?back/i.test((s.categories || []).find((c) => c.id === catId)?.name || '');
 export const paidBackOn = (s, depositId) => r2((s.transactions || []).reduce((a, t) => a + (t.type === 'expense' && t.paybackOf === depositId ? Number(t.amount) || 0 : 0), 0));
 
 // How much has been refunded on a withdrawal, and what it cost after refunds.
 export function refundedOn(s, expenseId) {
-  return r2((s.transactions || []).reduce((a, t) => a + (t.type === 'income' && t.refundOf === expenseId ? Number(t.amount) || 0 : 0), 0));
+  return r2((s.transactions || []).reduce((a, t) => a + incomeParts(t).reduce((b, p) => b + (p.refundOf === expenseId ? p.amount : 0), 0), 0));
 }
 export const netAmount = (s, t) => Math.max(0, r2(t.amount - refundedOn(s, t.id)));
 // Fraction of a withdrawal that is still spent (for splits and category totals).

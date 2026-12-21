@@ -210,8 +210,8 @@ export function renderSettings(main, store) {
       submitLabel: 'Download',
       body: `
         <p class="muted">The backup file is locked with this password. You need it to open the backup on your computer or to restore it. <strong>If you forget it, the backup cannot be opened.</strong></p>
-        <label class="field">Password<input name="pw" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
-        <label class="field">Type it again<input name="pw2" type="password" autocomplete="new-password"></label>
+        <label class="field">Password<input name="pw" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="At least 6 characters"></label>
+        <label class="field">Type it again<input name="pw2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
         <label class="check"><input type="checkbox" name="show" data-show-pw> Show password</label>`,
       onOpen: wireShowPw,
       onSubmit(form) {
@@ -247,7 +247,7 @@ export function renderSettings(main, store) {
     openDialog({
       title: 'Backup password',
       submitLabel: 'Unlock',
-      body: '<label class="field">Password<input name="pw" type="password" autocomplete="current-password"></label>\n        <label class="check"><input type="checkbox" name="show" data-show-pw> Show password</label>',
+      body: '<label class="field">Password<input name="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"></label>\n        <label class="check"><input type="checkbox" name="show" data-show-pw> Show password</label>',
       onOpen: wireShowPw,
       onSubmit(form) {
         const err = form.querySelector('.form-error');
@@ -281,7 +281,7 @@ export function renderSettings(main, store) {
 
 function sourceDialog(store, src, { onSaved } = {}) {
   const s = store.state;
-  const used = src && s.transactions.some((t) => t.source === src.id);
+  const used = src && [...s.transactions, ...s.imports].some((t) => t.source === src.id || t.splits?.some((x) => x.source === src.id));
   openDialog({
     title: src ? 'Edit income source' : 'New income source',
     extraButtons: src && !used && s.incomeSources.length > 1 ? '<button type="button" class="btn danger" data-delete>Delete</button>' : '',

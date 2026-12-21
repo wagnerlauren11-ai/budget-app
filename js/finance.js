@@ -1,7 +1,7 @@
 // Money math shared by every page. Pure functions of the saved state.
 import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
-import { countsAsIncome, isGroceryMoneySource, keptShare } from './refunds.js';
+import { countsAsIncome, isGroceryMoneySource, keptShare, incomeParts } from './refunds.js';
 import { entryEarnings } from './timecalc.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -221,9 +221,12 @@ export function groceryFigures(s, range) {
     if (t.type === 'expense' && cat) {
       const k = keptShare(s, t);
       for (const p of expenseParts(t)) if (p.category === cat.id) spent += p.amount * k;
-    } else if (t.type === 'income' && isGroceryMoneySource(s, t.source)) {
-      received += t.amount;
-      deposits.push(t);
+    } else if (t.type === 'income') {
+      const mine = incomeParts(t).reduce((a, p) => a + (isGroceryMoneySource(s, p.source) ? p.amount : 0), 0);
+      if (mine > 0) {
+        received += mine;
+        deposits.push({ ...t, amount: round2(mine) });
+      }
     }
   }
   const credit = Math.min(received, spent);
@@ -280,7 +283,7 @@ export function timeIncome(s, range) {
 }
 
 export function manualIncome(s, range) {
-  return round2(s.transactions.reduce((a, t) => a + (t.type === 'income' && countsAsIncome(s, t.source) && inRange(parseDate(t.date), range) ? t.amount : 0), 0));
+  return round2(s.transactions.reduce((a, t) => a + (inRange(parseDate(t.date), range) ? incomeParts(t).reduce((b, p) => b + (countsAsIncome(s, p.source) ? p.amount : 0), 0) : 0), 0));
 }
 
 // ---------- Monthly earnings goal ----------

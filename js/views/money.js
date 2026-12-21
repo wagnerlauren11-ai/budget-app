@@ -5,7 +5,7 @@ import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
 import { expenseParts } from '../categorize.js';
-import { netAmount, keptShare, refundedOn, isRefund, isBorrowed, paidBackOn } from '../refunds.js';
+import { netAmount, keptShare, refundedOn, isRefund, isRefundSource, isBorrowed, paidBackOn, incomeParts, isSplitIncome, borrowedAmount } from '../refunds.js';
 import { duplicateIds, reviewDuplicates } from '../attention.js';
 import { renderReview, reviewCount, reviewClick, reviewChange, takeScrollToCard } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
@@ -53,7 +53,7 @@ function filteredTx(s) {
     .filter((t) => inRange(parseDate(t.date), range))
     .filter((t) => ui.account === 'all' || t.accountId === ui.account || t.toAccountId === ui.account)
     .filter((t) => ui.type === 'all' || t.type === ui.type)
-    .filter((t) => !q || [t.payee, t.note, catName(s, t.category), acctName(s, t.accountId), String(t.amount)].join(' ').toLowerCase().includes(q))
+    .filter((t) => !q || [t.payee, t.note, ...incomeParts(t).map((p) => p.note), catName(s, t.category), acctName(s, t.accountId), String(t.amount)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
@@ -67,7 +67,9 @@ function txRow(s, t, dupes = new Set()) {
     amount = `<span class="amt">${money(t.amount)}</span>`;
   } else if (t.type === 'income') {
     title = t.payee || s.incomeSources.find((x) => x.id === t.source)?.name || 'Income';
-    sub = [s.incomeSources.find((x) => x.id === t.source)?.name, acctName(s, t.accountId)].filter(Boolean).join(' · ');
+    const srcName = (id) => s.incomeSources.find((x) => x.id === id)?.name || 'Other';
+    const from = isSplitIncome(t) ? `Split: ${incomeParts(t).map((p) => `${srcName(p.source)} ${money(p.amount)}${p.note ? ` (${p.note})` : ''}`).join(' + ')}` : s.incomeSources.find((x) => x.id === t.source)?.name;
+    sub = [from, acctName(s, t.accountId)].filter(Boolean).join(' · ');
     amount = `<span class="amt in">+${money(t.amount)}</span>`;
   } else {
     title = t.payee || catName(s, t.category);
@@ -76,12 +78,14 @@ function txRow(s, t, dupes = new Set()) {
   }
   if (t.type === 'expense' && refundedOn(s, t.id) > 0) sub += ` · Refunded ${money(refundedOn(s, t.id))} · net ${money(netAmount(s, t))}`;
   if (isRefund(s, t)) {
-    const orig = s.transactions.find((x) => x.id === t.refundOf);
-    sub += orig ? ` · refund of ${orig.payee || 'a purchase'}` : ' · refund, not linked';
+    for (const p of incomeParts(t).filter((x) => isRefundSource(s, x.source))) {
+      const orig = s.transactions.find((x) => x.id === p.refundOf);
+      sub += orig ? ` · refund of ${orig.payee || 'a purchase'}` : ' · refund, not linked';
+    }
   }
   if (isBorrowed(s, t)) {
     const back = paidBackOn(s, t.id);
-    sub += back > 0 ? ` · Paid back ${money(back)} · still owe ${money(Math.max(0, t.amount - back))}` : ' · borrowed, not income';
+    sub += back > 0 ? ` · Paid back ${money(back)} · still owe ${money(Math.max(0, borrowedAmount(s, t) - back))}` : ' · borrowed, not income';
   }
   if (t.type === 'expense' && t.paybackOf) {
     const dep = s.transactions.find((x) => x.id === t.paybackOf);

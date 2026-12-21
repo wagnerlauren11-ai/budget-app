@@ -5,3 +5,4 @@ REVIEW.md
 my-data*.json
 budget-app-conversation.jsonl
 .tools/
+Budget-app-conversation-*.jsonl
