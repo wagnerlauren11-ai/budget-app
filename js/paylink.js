@@ -62,7 +62,7 @@ export function bestDueDate(s, itemId, t) {
 
 // Set (or clear) the link on a transaction for a category. linkId '' clears it.
 export function applyLink(s, t, cat, linkId, dueDate) {
-  Object.assign(t, { recurringId: null, dueDate: null, cardId: null });
+  Object.assign(t, { recurringId: null, dueDate: null, dueDates: null, cardId: null });
   if (t.debtFromLink) { t.debtId = null; t.debtFromLink = false; }
   if (!linkable(cat) || !linkId) return;
   if (cat === 'debt') {
@@ -75,7 +75,10 @@ export function applyLink(s, t, cat, linkId, dueDate) {
   const item = s.recurring.find((r) => r.id === linkId);
   if (!item) return;
   t.recurringId = item.id;
-  t.dueDate = dueDate || bestDueDate(s, item.id, t);
+  // dueDate may be one date or a list (one payment covering several dates, e.g. two weeks of rent).
+  const picked = (Array.isArray(dueDate) ? dueDate : dueDate ? [dueDate] : []).slice().sort();
+  t.dueDate = picked[0] || bestDueDate(s, item.id, t);
+  if (picked.length > 1) t.dueDates = picked;
   // A bill that pays down a debt (car payment -> car loan) pays it down here too.
   if (item.debtId) Object.assign(t, { debtId: item.debtId, debtFromLink: true });
 }

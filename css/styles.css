@@ -813,3 +813,4 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 
 /* Bill payment: tick every due date one payment covers */
 [data-due-row] .check { display: flex; margin: 8px 0; }
+[data-due-list] .check { display: flex; margin: 8px 0; }

@@ -171,7 +171,7 @@ function groupsView(s, groups, all) {
 function currentLink(t, cat) {
   const L = ui.link[t.id];
   if (L) return L;
-  return cat === t.category ? { linkId: linkOf(t), due: t.dueDate || null } : { linkId: '', due: null };
+  return cat === t.category ? { linkId: linkOf(t), due: t.dueDates?.length ? t.dueDates : t.dueDate || null } : { linkId: '', due: null };
 }
 
 function singleView(s, all, groups) {
@@ -256,7 +256,7 @@ function overviewView(s) {
                 : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}<option value="__new">+ Add new income source…</option></select>`}
               <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
             </div>
-            ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
+            ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDates?.length ? t.dueDates : t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
           </div>`).join('')}
       </div>
       <div class="calc-actions">
@@ -277,16 +277,12 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
   const opts = linkOptions(s, cat, t);
   const item = LINK_KINDS[cat] !== 'debt' && linkId ? s.recurring.find((r) => r.id === linkId) : null;
   const dates = item && dueAttr ? dueDates(s, linkId, t) : [];
-  const chosen = due || (item ? bestDueDate(s, linkId, t) : null);
+  const chosen = dueSet(due, item ? bestDueDate(s, linkId, t) : null);
   return `
     <label class="field link-field">${LINK_LABEL[cat]}
       <select ${attr} data-link-cat="${cat}" data-tx="${t.id}"><option value="">${opts.length ? 'Choose…' : NONE_LABEL[cat].replace(/ \(.*\)$/, '')}</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}<option value="__new">+ Add a new ${LINK_KINDS[cat]}…</option></select>
     </label>
-    ${dates.length ? `
-    <label class="field link-field">Due date this pays
-      <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
-    </label>
-    ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}` : ''}`;
+    ${dates.length ? dueChecks(s, t, item, dates, chosen, dueAttr) : ''}`;
 }
 
 // The description exactly as the bank file had it.
@@ -294,17 +290,26 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
 const refLine = (t) => (t.refDesc ? `<span class="raw-desc small">${escapeHtml(refLabel(t))}: ${escapeHtml(t.refDesc)}</span>` : '');
 const rawLine = (t) => `${t.raw ? `<span class="raw-desc small">${escapeHtml(t.raw)}</span>` : ''}${refLine(t)}${t.refDesc && t.refCheck && t.review ? '<span class="chip warn">Check this match</span>' : ''}`;
 
+// Due dates as tick boxes: tick more than one when a single payment covers several (like two weeks of rent).
+const dueSet = (due, fallback) => new Set(Array.isArray(due) ? due : due ? [due] : fallback ? [fallback] : []);
+function dueChecks(s, t, item, dates, chosen, attr) {
+  const n = chosen.size;
+  const each = n ? round2(t.amount / n) : t.amount;
+  return `
+    <div class="field link-field" data-due-list>
+      <span>Due dates this pays</span>
+      ${dates.map((d) => `<label class="check"><input type="checkbox" ${attr} value="${d.key}" ${chosen.has(d.key) ? 'checked' : ''}> ${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</label>`).join('')}
+    </div>
+    ${n > 1 ? `<p class="muted small">${money(t.amount)} counts as ${money(each)} toward each of these ${n} dates.</p>` : ''}
+    ${each < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(each)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}`;
+}
+
 // The due date choice for a picked bill or subscription.
 function dueBlock(s, t, linkId, due, dueAttr) {
   const item = s.recurring.find((r) => r.id === linkId);
   const dates = item ? dueDates(s, linkId, t) : [];
   if (!dates.length) return '';
-  const chosen = due || bestDueDate(s, linkId, t);
-  return `
-    <label class="field link-field">Due date this pays
-      <select ${dueAttr}>${dates.map((d) => `<option value="${d.key}" ${d.key === chosen ? 'selected' : ''}>${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} of ${money(item.amount)} paid` : 'unpaid'}</option>`).join('')}</select>
-    </label>
-    ${t.amount < (Number(item.amount) || 0) - 0.005 ? `<p class="muted small">${money(t.amount)} is less than the ${money(item.amount)} bill, so it stays unpaid until the rest is paid.</p>` : ''}`;
+  return dueChecks(s, t, item, dates, dueSet(due, bestDueDate(s, linkId, t)), dueAttr);
 }
 
 // Categories as a list. Bills, Subscriptions and Debt payments have an arrow and open to
@@ -358,7 +363,7 @@ function categoryList(s, t, picked) {
 function linkLabel(s, t) {
   if (t.recurringId) {
     const r = s.recurring.find((x) => x.id === t.recurringId);
-    return r ? `Pays ${escapeHtml(r.name)}${t.dueDate ? ` (due ${dateLabel(t.dueDate)})` : ''}` : '';
+    return r ? `Pays ${escapeHtml(r.name)}${t.dueDate ? ` (due ${(t.dueDates?.length ? t.dueDates : [t.dueDate]).map(dateLabel).join(', ')})` : ''}` : '';
   }
   if (t.cardId) return `Card payment to ${escapeHtml(acctName(s, t.cardId))}`;
   if (t.debtId) return `Pays down ${escapeHtml(s.debts.find((d) => d.id === t.debtId)?.name || 'debt')}`;
@@ -510,7 +515,11 @@ export function reviewClick(store, btn) {
 
 export function reviewChange(store, el) {
   if (el.dataset.link) { ui.link[el.dataset.link] = { linkId: el.value, due: null }; return true; }
-  if (el.dataset.due) { ui.link[el.dataset.due] = { ...(ui.link[el.dataset.due] || {}), due: el.value }; return true; }
+  if (el.dataset.due) {
+    const ticked = [...el.closest('[data-due-list]').querySelectorAll('input:checked')].map((i) => i.value).sort();
+    ui.link[el.dataset.due] = { ...(ui.link[el.dataset.due] || {}), due: ticked.length ? ticked : [el.value] };
+    return true;
+  }
   // "+ Add a new bill / subscription / debt…" in a dropdown: open its form, then pick what was added.
   if ((el.dataset.groupLink || el.dataset.ovLink) && el.value === '__new') {
     const cat = el.dataset.linkCat;
@@ -530,7 +539,10 @@ export function reviewChange(store, el) {
       const t = st.imports.find((x) => x.id === id);
       if (!t) return;
       if (el.dataset.ovLink) applyLink(st, t, t.category, el.value, null);
-      else applyLink(st, t, t.category, linkOf(t), el.value);
+      else {
+        const ticked = [...el.closest('[data-due-list]').querySelectorAll('input:checked')].map((i) => i.value).sort();
+        applyLink(st, t, t.category, linkOf(t), ticked.length ? ticked : el.value);
+      }
     });
     return false;
   }
