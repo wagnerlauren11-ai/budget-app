@@ -5,7 +5,7 @@ import { monthNav, statusChip, options } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { addDays, startOfWeek, dayKey, shortDate } from '../dates.js';
 import {
-  monthKey, monthRange, shiftMonth, monthLabel, schedule, monthlyCost, FREQUENCIES, RECURRING_KINDS, today, paidSoFar, parseDate,
+  monthKey, monthRange, shiftMonth, monthLabel, schedule, monthlyCost, FREQUENCIES, RECURRING_KINDS, today, paidSoFar, parseDate, coveredDates,
 } from '../finance.js';
 import { ordinal } from './money.js';
 
@@ -249,7 +249,7 @@ export function recurringDialog(store, item, defaults = {}, { onSaved } = {}) {
 
 export function payOccurrence(store, item, dateKey) {
   const s = store.state;
-  const paid = s.transactions.find((t) => t.recurringId === item.id && t.dueDate === dateKey);
+  const paid = s.transactions.find((t) => t.recurringId === item.id && coveredDates(t).includes(dateKey));
   if (paid) return openTransactionDialog(store, { tx: paid, title: `${item.name} payment` });
   const income = item.kind === 'income';
   return openTransactionDialog(store, {

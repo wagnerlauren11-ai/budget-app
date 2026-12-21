@@ -1,7 +1,7 @@
 // Money math shared by every page. Pure functions of the saved state.
 import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
-import { isRefundSource, isBorrowedSource, keptShare } from './refunds.js';
+import { countsAsIncome, isGroceryMoneySource, keptShare } from './refunds.js';
 import { entryEarnings } from './timecalc.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -149,20 +149,24 @@ export function monthlyCost(item) {
   return { monthly: a, weekly: (a * 52) / 12, biweekly: (a * 26) / 12, yearly: a / 12 }[item.frequency || 'monthly'];
 }
 
+// One payment can cover several due dates (t.dueDates, e.g. $410 for two $205 weeks); it counts equally toward each.
+export const coveredDates = (t) => (Array.isArray(t.dueDates) && t.dueDates.length ? t.dueDates : t.dueDate ? [t.dueDate] : []);
+export const shareFor = (t, key) => { const c = coveredDates(t); return c.includes(key) ? (Number(t.amount) || 0) / c.length : 0; };
+
 // What has been paid toward one due date of a bill, subscription or scheduled income.
 export function paidSoFar(s, item, date) {
   const k = dayKey(date);
-  return round2(s.transactions.filter((t) => t.recurringId === item.id && t.dueDate === k).reduce((a, t) => a + (Number(t.amount) || 0), 0));
+  return round2(s.transactions.filter((t) => t.recurringId === item.id).reduce((a, t) => a + shareFor(t, k), 0));
 }
 // The payment for a due date, or nothing. A bill or subscription only counts as paid once its
 // payments for that date add up to at least its amount; scheduled income counts when anything arrives.
 export function paymentFor(s, item, date) {
   const k = dayKey(date);
-  const list = s.transactions.filter((t) => t.recurringId === item.id && t.dueDate === k);
+  const list = s.transactions.filter((t) => t.recurringId === item.id && coveredDates(t).includes(k));
   if (!list.length) return undefined;
-  const total = round2(list.reduce((a, t) => a + (Number(t.amount) || 0), 0));
+  const total = round2(list.reduce((a, t) => a + shareFor(t, k), 0));
   if (item.kind !== 'income' && total < (Number(item.amount) || 0) - 0.005) return undefined;
-  return list.length === 1 ? list[0] : { ...list[0], amount: total };
+  return list.length === 1 && coveredDates(list[0]).length === 1 ? list[0] : { ...list[0], amount: total };
 }
 
 // All occurrences in a range with their paid status, sorted by date.
@@ -204,6 +208,28 @@ export function setBudget(st, catId, mKey, amount) {
 
 const accountType = (s, id) => s.accounts.find((a) => a.id === id)?.type;
 
+// Grocery Money (an income source with "grocer" in its name) isn't income: it's taken out of what you spent on
+// groceries in the same week or month, not linked to any one purchase.
+const groceryCategory = (s) => (s.categories || []).find((c) => c.id === 'groceries') || (s.categories || []).find((c) => /grocer/i.test(c.name));
+export function groceryFigures(s, range) {
+  const cat = groceryCategory(s);
+  let spent = 0;
+  let received = 0;
+  const deposits = [];
+  for (const t of s.transactions) {
+    if (!inRange(parseDate(t.date), range)) continue;
+    if (t.type === 'expense' && cat) {
+      const k = keptShare(s, t);
+      for (const p of expenseParts(t)) if (p.category === cat.id) spent += p.amount * k;
+    } else if (t.type === 'income' && isGroceryMoneySource(s, t.source)) {
+      received += t.amount;
+      deposits.push(t);
+    }
+  }
+  const credit = Math.min(received, spent);
+  return { catId: cat?.id || null, spent: round2(spent), received: round2(received), credit: round2(credit), net: round2(spent - credit), deposits };
+}
+
 export function spendingByCategory(s, range) {
   const spent = {};
   const add = (k, v) => { spent[k] = (spent[k] || 0) + v; };
@@ -216,6 +242,8 @@ export function spendingByCategory(s, range) {
       else if (to === 'savings') add('savings', t.amount);
     }
   }
+  const g = groceryFigures(s, range);
+  if (g.catId && g.received) spent[g.catId] = g.net;
   return spent;
 }
 
@@ -252,7 +280,7 @@ export function timeIncome(s, range) {
 }
 
 export function manualIncome(s, range) {
-  return round2(s.transactions.reduce((a, t) => a + (t.type === 'income' && !isRefundSource(s, t.source) && !isBorrowedSource(s, t.source) && inRange(parseDate(t.date), range) ? t.amount : 0), 0));
+  return round2(s.transactions.reduce((a, t) => a + (t.type === 'income' && countsAsIncome(s, t.source) && inRange(parseDate(t.date), range) ? t.amount : 0), 0));
 }
 
 // ---------- Monthly earnings goal ----------
