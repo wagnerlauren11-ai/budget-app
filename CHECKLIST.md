@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.29
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.30
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.30 (pull request merged)
+- [x] Backup password boxes (making a backup and restoring one) have a **Show password** tick box
+- [x] Version 3.30
 - [x] Publish version 3.29 (pull request merged)
 - [x] Review › Edit: the name field is now "Name shown in your app" (the bank's text is kept and shown). New checkbox "Always file future … under this category and show them with this name" saves a rule keyed on the bank text that also carries your name, so future imports get the category and the new name. Looks right also offers the rule when you only renamed (not just when you changed the category).
 - [x] Backups are password protected: **Download backup** asks for a password (twice, never stored) and makes a locked `.locked.json` file you can save to iCloud Drive; **Restore from backup** asks for the password (older unlocked backups still open). Use it to see your data on the computer.

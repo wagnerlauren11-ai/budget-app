@@ -19,6 +19,13 @@ function remindStatus(s) {
 
 const DAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 0, 4 + i).toLocaleDateString(undefined, { weekday: 'long' }));
 
+// Show password tick box: switches the password boxes between dots and plain text.
+function wireShowPw(form) {
+  form.querySelector('[data-show-pw]')?.addEventListener('change', (e) => {
+    for (const i of form.querySelectorAll('input[name=pw], input[name=pw2]')) i.type = e.target.checked ? 'text' : 'password';
+  });
+}
+
 export function renderSettings(main, store) {
   const s = store.state.settings;
   const sources = store.state.incomeSources;
@@ -204,7 +211,9 @@ export function renderSettings(main, store) {
       body: `
         <p class="muted">The backup file is locked with this password. You need it to open the backup on your computer or to restore it. <strong>If you forget it, the backup cannot be opened.</strong></p>
         <label class="field">Password<input name="pw" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
-        <label class="field">Type it again<input name="pw2" type="password" autocomplete="new-password"></label>`,
+        <label class="field">Type it again<input name="pw2" type="password" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" name="show" data-show-pw> Show password</label>`,
+      onOpen: wireShowPw,
       onSubmit(form) {
         const pw = form.elements.pw.value;
         if (pw.length < 6) return 'Use at least 6 characters.';
@@ -238,7 +247,8 @@ export function renderSettings(main, store) {
     openDialog({
       title: 'Backup password',
       submitLabel: 'Unlock',
-      body: '<label class="field">Password<input name="pw" type="password" autocomplete="current-password"></label>',
+      body: '<label class="field">Password<input name="pw" type="password" autocomplete="current-password"></label>\n        <label class="check"><input type="checkbox" name="show" data-show-pw> Show password</label>',
+      onOpen: wireShowPw,
       onSubmit(form) {
         const err = form.querySelector('.form-error');
         decryptBackup(text, form.elements.pw.value).then((json) => {
