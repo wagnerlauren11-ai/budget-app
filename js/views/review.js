@@ -7,11 +7,12 @@ import { openDialog } from '../dialog.js';
 import { openFixer } from '../attention.js';
 import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
 import { options } from '../ui.js';
+import { isRefundSource, refundPickerHtml } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
 import { refLabel } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {} };
 
 // Where you are in Review (stores or one at a time, skipped charges, the category you picked but haven't
 // confirmed yet) is kept on this device, so closing and reopening the app puts you back where you were.
@@ -200,7 +201,8 @@ function singleView(s, all, groups) {
         ${categoryList(s, t, picked)}` : `
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}<option value="__new">+ Add new income source…</option></select>
-        </label>`}
+        </label>
+        ${isRefundSource(s, picked) ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.refundOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id }) : ''}`}
       <div class="review-buttons">
         <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
         ${t.type === 'expense' ? `<button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : ''}
@@ -365,6 +367,12 @@ export function reviewClick(store, btn) {
   const s = store.state;
   const id = btn.dataset.id;
   switch (btn.dataset.action) {
+    case 'change-refund':
+      ui.refundOf[id] = '';
+      return true;
+    case 'pick-refund':
+      ui.refundOf[id] = btn.dataset.expense;
+      return true;
     case 'nav-to': if (id) ui.viewId = id; return true;
     case 'review-single': ui.phase = 'single'; return true;
     case 'review-groups': ui.phase = 'groups'; return true;
@@ -443,7 +451,8 @@ export function reviewClick(store, btn) {
     case 'looks-right': {
       const t = s.imports.find((x) => x.id === id);
       if (t.type === 'income') {
-        confirm(store, [id], { source: ui.picked[id] ?? t.source ?? null });
+        const source = ui.picked[id] ?? t.source ?? null;
+        confirm(store, [id], { source, refundOf: isRefundSource(s, source) ? (ui.refundOf[id] ?? t.refundOf ?? null) || null : null });
         return false;
       }
       const cat = ui.picked[id] ?? t.category;
@@ -560,7 +569,7 @@ function confirm(store, ids, patch) {
       if (t) Object.assign(t, patch, { review: false });
     }
   });
-  for (const id of ids) delete ui.picked[id];
+  for (const id of ids) { delete ui.picked[id]; delete ui.refundOf[id]; }
   ui.skipped = ui.skipped.filter((x) => !ids.includes(x));
   ui.viewId = null;
 }

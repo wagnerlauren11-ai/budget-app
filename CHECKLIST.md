@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.23
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.24
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.24 (pull request merged)
+- [x] Income source "Refunds / payback" (any source named refund or payback): not counted as income; Add/Edit transaction and Review show a search (by name or date) to pick the withdrawal it refunds; the withdrawal shows "Refunded $20 · net $30" and budgets, Spent and category totals use the net
+- [x] Version 3.24
 - [x] Publish version 3.23 (pull request merged)
 - [x] Review (one at a time): ← → arrows at the bottom of the card to go back and forth between transactions, including ones already checked (marked "Already checked"), with "3 of 12" between them
 - [x] Closing and reopening the app keeps your place in Review (stores or one at a time, skipped charges) and the category you picked but hadn't confirmed yet

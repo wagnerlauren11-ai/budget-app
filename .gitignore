@@ -4,3 +4,4 @@ budget-backup-*.json
 REVIEW.md
 my-data*.json
 budget-app-conversation.jsonl
+.tools/

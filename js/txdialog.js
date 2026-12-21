@@ -7,6 +7,7 @@ import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES } from './finance.js';
 import { openFixer } from './attention.js';
 import { bestDueDate } from './paylink.js';
+import { isRefundSource, refundPickerHtml } from './refunds.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -61,6 +62,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       <label class="field" data-show="income">Income source
         <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}<option value="__new">+ Add new income source…</option></select>
       </label>
+      <div class="field" data-refund-wrap hidden>${refundPickerHtml(s, { selectedId: v.refundOf || '', excludeId: tx?.id })}</div>
       <label class="field">Date
         <input name="date" type="date" required value="${escapeHtml(v.date)}">
       </label>
@@ -147,6 +149,11 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       el.category?.addEventListener('change', sync);
       el.toAccountId.addEventListener('change', sync);
       el.accountId.addEventListener('change', sync);
+      const syncRefund = () => {
+        form.querySelector('[data-refund-wrap]').hidden = !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
+      };
+      form.addEventListener('change', syncRefund);
+      syncRefund();
       sync();
 
       // Remember category and account for repeat descriptions.
@@ -191,6 +198,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         toAccountId: type === 'transfer' ? el.toAccountId.value || null : null,
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
         goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
+        refundOf: type === 'income' && isRefundSource(store.state, el.source.value) ? el.refundOf.value || null : null,
         recurringId: null,
         review: false,
         dueDate: null,

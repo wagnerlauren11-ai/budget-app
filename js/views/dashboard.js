@@ -3,6 +3,7 @@ import { periodRange, clockTime, addDays, startOfDay, dayKey } from '../dates.js
 import { totals, fmtHours } from '../timecalc.js';
 import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
+import { netAmount } from '../refunds.js';
 import {
   monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
   goalStatus, parseDate, balance, occurrences,
@@ -34,7 +35,7 @@ export function renderDashboard(main, store) {
   const plan = goalPlan(s, mKey);
   const week = totals(s.timeEntries, periodRange('week', now, s.settings.weekStart));
   const range = monthRange(mKey);
-  const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? t.amount : 0), 0);
+  const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? netAmount(s, t) : 0), 0);
   const debt = totalDebt(s);
   const due = schedule(s, { start: addDays(startOfDay(now), -60), end: addDays(startOfDay(now), 8) }, ['bill', 'subscription'])
     .filter((o) => !o.paid);
