@@ -791,3 +791,8 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .entry-note-text.open { white-space: pre-wrap; }
 .entry-note .btn-link { padding: 0 4px; white-space: nowrap; }
 .note-input { min-height: 80px; }
+
+/* Back and forward arrows at the bottom of the one-at-a-time review card */
+.review-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.review-nav .btn { min-width: 64px; font-size: 1.25rem; line-height: 1; }
+.review-nav .btn:disabled { opacity: 0.35; cursor: default; }

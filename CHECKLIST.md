@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.22
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.23
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,7 +32,11 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
-- [x] Publish version 3.22 (committed on branch claude/version-3-22; waiting to be pushed and merged)
+- [x] Publish version 3.23 (pull request merged)
+- [x] Review (one at a time): ← → arrows at the bottom of the card to go back and forth between transactions, including ones already checked (marked "Already checked"), with "3 of 12" between them
+- [x] Closing and reopening the app keeps your place in Review (stores or one at a time, skipped charges) and the category you picked but hadn't confirmed yet
+- [x] Version 3.23
+- [x] Publish version 3.22 (pull request merged)
 - [x] Zelle payments are never put in a "Review by store" group; they are always reviewed one at a time (matches "zelle" in the bank description, the name, or a cross-referenced Zelle description)
 - [x] Rescan keeps names you changed (Rename or Edit), in both "Keep past choices" and "Start fresh", and Review shows the changed name
 - [x] Notes box (several lines) when you add or edit a transaction, and in Review's Edit; Money › Activity shows the first part of the note with **Show more / Show less**; notes stay after a rescan

@@ -11,7 +11,19 @@ import { parseDate, round2 } from '../finance.js';
 import { refLabel } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {} };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null };
+
+// Where you are in Review (stores or one at a time, skipped charges, the category you picked but haven't
+// confirmed yet) is kept on this device, so closing and reopening the app puts you back where you were.
+const UI_KEY = 'budget-review-position';
+try {
+  const saved = JSON.parse(localStorage.getItem(UI_KEY) || 'null');
+  if (saved && typeof saved === 'object') {
+    for (const k of Object.keys(ui)) if (saved[k] !== undefined) ui[k] = saved[k];
+  }
+} catch { /* start fresh */ }
+const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* storage full or blocked */ } };
+if (typeof window !== 'undefined') window.addEventListener('pagehide', saveUi);
 
 const cats = (s) => s.categories.filter((c) => !c.archived && c.auto !== 'savings');
 const catName = (s, id) => s.categories.find((c) => c.id === id)?.name || 'Other';
@@ -59,6 +71,7 @@ export function renderReview(s) {
   if (!all.length) {
     ui.phase = null;
     ui.skipped = [];
+    ui.viewId = null;
     return `
       <section class="card review-done">
         <span class="review-done-icon" aria-hidden="true">&#10003;</span>
@@ -68,10 +81,16 @@ export function renderReview(s) {
         ${filesLink}
       </section>`;
   }
+  // Forget choices for transactions that are no longer in Review.
+  const ids = new Set(s.imports.map((x) => x.id));
+  ui.skipped = ui.skipped.filter((x) => ids.has(x));
+  if (ui.viewId && !ids.has(ui.viewId)) ui.viewId = null;
   const groups = groupsOf(s);
   if (!ui.phase) ui.phase = groups.length ? 'groups' : 'single';
   if (ui.phase === 'groups' && !groups.length) ui.phase = 'single';
-  return ui.phase === 'groups' ? groupsView(s, groups, all) : singleView(s, all, groups);
+  const html = ui.phase === 'groups' ? groupsView(s, groups, all) : singleView(s, all, groups);
+  saveUi();
+  return html;
 }
 
 const filesLink = '<button type="button" class="btn-link small" data-action="bank-files">Bank files: view, rescan or delete</button>';
@@ -151,7 +170,11 @@ function currentLink(t, cat) {
 
 function singleView(s, all, groups) {
   const order = [...all.filter((t) => !ui.skipped.includes(t.id)), ...all.filter((t) => ui.skipped.includes(t.id))];
-  const t = order[0];
+  // The arrows at the bottom can show any imported transaction, including ones already checked.
+  const t = (ui.viewId && s.imports.find((x) => x.id === ui.viewId)) || order[0];
+  const at = s.imports.findIndex((x) => x.id === t.id);
+  const prev = at > 0 ? s.imports[at - 1] : null;
+  const next = at < s.imports.length - 1 ? s.imports[at + 1] : null;
   const done = s.imports.filter((x) => !x.review).length;
   const total = done + all.length;
   const picked = ui.picked[t.id] ?? (t.type === 'expense' ? t.category : t.source);
@@ -170,6 +193,7 @@ function singleView(s, all, groups) {
         ${isUnsure(t) && t.type === 'expense' && !linkLabel(s, t) ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
         ${linkLabel(s, t) && isUnsure(t) ? `<span class="chip warn">Check this: ${linkLabel(s, t)}</span>` : ''}
         ${t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>` : ''}
+        ${t.review ? '' : '<span class="chip neutral">Already checked</span>'}
       </div>
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
@@ -182,6 +206,11 @@ function singleView(s, all, groups) {
         ${t.type === 'expense' ? `<button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : ''}
         <button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
+      </div>
+      <div class="review-nav">
+        <button type="button" class="btn secondary" data-action="nav-to" data-id="${prev ? prev.id : ''}" aria-label="Previous transaction" ${prev ? '' : 'disabled'}>&#8592;</button>
+        <span class="muted small">${at + 1} of ${s.imports.length}</span>
+        <button type="button" class="btn secondary" data-action="nav-to" data-id="${next ? next.id : ''}" aria-label="Next transaction" ${next ? '' : 'disabled'}>&#8594;</button>
       </div>
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
       ${filesLink}
@@ -336,6 +365,7 @@ export function reviewClick(store, btn) {
   const s = store.state;
   const id = btn.dataset.id;
   switch (btn.dataset.action) {
+    case 'nav-to': if (id) ui.viewId = id; return true;
     case 'review-single': ui.phase = 'single'; return true;
     case 'review-groups': ui.phase = 'groups'; return true;
     case 'confirm-group': {
@@ -408,6 +438,7 @@ export function reviewClick(store, btn) {
     }
     case 'skip':
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
+      ui.viewId = null;
       return true;
     case 'looks-right': {
       const t = s.imports.find((x) => x.id === id);
@@ -531,6 +562,7 @@ function confirm(store, ids, patch) {
   });
   for (const id of ids) delete ui.picked[id];
   ui.skipped = ui.skipped.filter((x) => !ids.includes(x));
+  ui.viewId = null;
 }
 
 // ---------- "Always file this here?" ----------
