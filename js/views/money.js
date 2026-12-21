@@ -5,6 +5,7 @@ import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
 import { expenseParts } from '../categorize.js';
+import { netAmount, keptShare, refundedOn, isRefund } from '../refunds.js';
 import { duplicateIds, reviewDuplicates } from '../attention.js';
 import { renderReview, reviewCount, reviewClick, reviewChange } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
@@ -69,6 +70,11 @@ function txRow(s, t, dupes = new Set()) {
     sub = [expenseParts(t).length > 1 ? `Split: ${expenseParts(t).map((p) => catName(s, p.category)).join(' + ')}` : catName(s, t.category), acctName(s, t.accountId)].filter(Boolean).join(' · ');
     amount = `<span class="amt">&minus;${money(t.amount)}</span>`;
   }
+  if (t.type === 'expense' && refundedOn(s, t.id) > 0) sub += ` · Refunded ${money(refundedOn(s, t.id))} · net ${money(netAmount(s, t))}`;
+  if (isRefund(s, t)) {
+    const orig = s.transactions.find((x) => x.id === t.refundOf);
+    sub += orig ? ` · refund of ${orig.payee || 'a purchase'}` : ' · refund, not linked';
+  }
   if (t.auto) sub += ' · automatic';
   if (t.review) sub += ' · to review';
   const note = (t.note || '').trim();
@@ -112,8 +118,9 @@ function activity(s) {
   let spent = 0;
   for (const t of s.transactions) {
     if (t.type !== 'expense' || !inRange(parseDate(t.date), range)) continue;
-    for (const p of expenseParts(t)) spentBy[p.category] = (spentBy[p.category] || 0) + p.amount;
-    spent += t.amount;
+    const k = keptShare(s, t);
+    for (const p of expenseParts(t)) spentBy[p.category] = (spentBy[p.category] || 0) + p.amount * k;
+    spent += netAmount(s, t);
   }
   const income = manualIncome(s, range) + timeIncome(s, range).total;
   const cats = Object.entries(spentBy).sort((a, b) => b[1] - a[1]);
@@ -123,7 +130,7 @@ function activity(s) {
   for (let i = 5; i >= 0; i--) {
     const k = shiftMonth(ui.month, -i);
     const r = monthRange(k);
-    const total = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), r) ? t.amount : 0), 0);
+    const total = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), r) ? netAmount(s, t) : 0), 0);
     months.push({
       label: monthLabel(k, { month: 'short' }),
       title: monthLabel(k),

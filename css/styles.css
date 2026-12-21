@@ -796,3 +796,14 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .review-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .review-nav .btn { min-width: 64px; font-size: 1.25rem; line-height: 1; }
 .review-nav .btn:disabled { opacity: 0.35; cursor: default; }
+
+/* Refund / payback: search for the withdrawal it refunds */
+.refund-picker { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 10px 0; }
+.refund-picker .field-label { font-weight: 600; }
+.refund-find input[type="search"] { width: 100%; margin: 8px 0; }
+.refund-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.refund-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); color: inherit; font: inherit; padding: 10px 12px; cursor: pointer; }
+.refund-row:last-child { border-bottom: none; }
+.refund-row:hover, .refund-row:focus-visible { background: var(--surface-2); }
+.refund-row[hidden] { display: none; }
+.refund-chosen { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
