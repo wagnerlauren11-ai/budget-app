@@ -251,7 +251,7 @@ export async function rescanFile(store, fileId, keep) {
         if (picked) t.guess = 'history';
         // The bill, subscription or debt it paid (an uploaded card payment is a transfer now).
         if (o.type === 'transfer' || o.cardId) Object.assign(t, { category: 'debt', cardId: o.cardId || o.toAccountId });
-        else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
+        else Object.assign(t, { recurringId: o.recurringId || null, dueDate: o.dueDate || null, dueDates: o.dueDates || null, debtId: o.debtId || null, debtFromLink: !!o.debtId });
       } else if (ref) applyRef(d, t, ref.refDesc, ref.refFileId, ref.refCheck);
       else autoLink(d, t);
       if (o && o.note) t.note = o.note; // notes you wrote stay after a rescan
