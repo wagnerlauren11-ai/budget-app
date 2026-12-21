@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.27
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.28
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.28 (pull request merged)
+- [x] Updates reach your phone right away: the app now checks GitHub for the newest files every time it opens, instead of using a copy the browser kept for up to 10 minutes
+- [x] Version 3.28
 - [x] Publish version 3.27 (pull request merged)
 - [x] Review (bank file uploads): the "Due date this pays" dropdown for a bill is now tick boxes ("Due dates this pays"), on the one-at-a-time card and in Check and upload; tick two weeks of rent and one $410 payment counts as $205 toward each. Also fixes the Bills payment form so it matches
 - [x] Version 3.27
