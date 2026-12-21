@@ -11,6 +11,10 @@ export const isRefundSource = (s, sourceId) => {
   const name = (s.incomeSources || []).find((x) => x.id === sourceId)?.name || '';
   return /refund|pay ?back/i.test(name);
 };
+// Only these income sources count toward total income (by name): Remote job, Babysitting, Other earned income.
+// Plain "Other", Grocery Money, Refunds / payback, Borrowed funds and anything else don't.
+export const countsAsIncome = (s, sourceId) => /remote|babysit|other earned/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
+export const isGroceryMoneySource = (s, sourceId) => /grocer/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
 export const isRefund = (s, t) => t.type === 'income' && isRefundSource(s, t.source);
 
 // Payback: you borrowed money ("Borrowed funds" income source, never counted as income) and a withdrawal in the

@@ -807,3 +807,9 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .refund-row:hover, .refund-row:focus-visible { background: var(--surface-2); }
 .refund-row[hidden] { display: none; }
 .refund-chosen { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+
+/* Tap-to-open stat tile on Home (Groceries) */
+.stat-button { text-align: left; font: inherit; color: inherit; width: 100%; cursor: pointer; }
+
+/* Bill payment: tick every due date one payment covers */
+[data-due-row] .check { display: flex; margin: 8px 0; }

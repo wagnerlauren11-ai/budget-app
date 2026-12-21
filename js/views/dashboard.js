@@ -4,6 +4,8 @@ import { totals, fmtHours } from '../timecalc.js';
 import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { netAmount } from '../refunds.js';
+import { groceryFigures } from '../finance.js';
+import { openDialog } from '../dialog.js';
 import {
   monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
   goalStatus, parseDate, balance, occurrences,
@@ -21,6 +23,37 @@ const listJoin = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', '
 const shortDay = (k) => shortDate(k);
 const FREQ_WORDS = { weekly: 'Every week', biweekly: 'Every 2 weeks', monthly: 'Every month', yearly: 'Every year' };
 
+// How much you spent on groceries, how much Grocery Money came in, and what's left, for this week or month.
+function openGroceries(store, now) {
+  const draw = (which) => {
+    const s = store.state;
+    const range = which === 'week' ? periodRange('week', now, s.settings.weekStart) : monthRange(monthKey(now));
+    const g = groceryFigures(s, range);
+    const label = which === 'week' ? `This week (${shortDate(range.start)} – ${shortDate(addDays(range.end, -1))})` : 'This month';
+    return `
+      <div class="segmented full" role="radiogroup" aria-label="Period">
+        ${[['month', 'This month'], ['week', 'This week']].map(([v, l]) => `<label class="seg-radio"><input type="radio" name="gperiod" value="${v}" ${which === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+      </div>
+      <p class="muted small" style="margin-top:10px">${escapeHtml(label)}</p>
+      <div class="split-total"><span>Total spent on groceries</span><strong>${money(g.spent)}</strong></div>
+      <div class="split-total"><span>Grocery Money given to you</span><strong>&minus;${money(g.received)}</strong></div>
+      <div class="split-total"><span><strong>Groceries after Grocery Money</strong></span><strong>${money(g.net)}</strong></div>
+      ${g.deposits.length ? `<div class="muted small" style="margin-top:10px">${g.deposits.map((t) => `${shortDate(t.date)}: ${money(t.amount)}`).join(' · ')}</div>` : '<p class="muted small" style="margin-top:10px">No Grocery Money recorded in this period.</p>'}`;
+  };
+  openDialog({
+    title: 'Groceries',
+    submitLabel: 'Done',
+    cancelLabel: null,
+    body: `<div data-g>${draw('month')}</div>`,
+    onOpen(form) {
+      form.addEventListener('change', (e) => {
+        if (e.target.name === 'gperiod') form.querySelector('[data-g]').innerHTML = draw(e.target.value);
+      });
+    },
+    onSubmit: () => undefined,
+  });
+}
+
 export function renderDashboard(main, store) {
   const s = store.state;
   const now = new Date();
@@ -35,7 +68,8 @@ export function renderDashboard(main, store) {
   const plan = goalPlan(s, mKey);
   const week = totals(s.timeEntries, periodRange('week', now, s.settings.weekStart));
   const range = monthRange(mKey);
-  const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? netAmount(s, t) : 0), 0);
+  const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? netAmount(s, t) : 0), 0) - groceryFigures(s, range).credit;
+  const grocery = groceryFigures(s, range);
   const debt = totalDebt(s);
   const due = schedule(s, { start: addDays(startOfDay(now), -60), end: addDays(startOfDay(now), 8) }, ['bill', 'subscription'])
     .filter((o) => !o.paid);
@@ -192,6 +226,11 @@ export function renderDashboard(main, store) {
         <span class="stat-value">${money(spent)}</span>
         <span class="muted small">Expenses</span>
       </a>
+      <button type="button" class="card stat stat-button" data-action="groceries">
+        <span class="stat-label">Groceries this month</span>
+        <span class="stat-value">${money(grocery.net)}</span>
+        <span class="muted small">${grocery.received ? `${money(grocery.spent)} spent − ${money(grocery.received)} Grocery Money` : 'Tap for details'}</span>
+      </button>
       <a class="card stat" href="#/bills">
         <span class="stat-label">Bills due in 7 days</span>
         <span class="stat-value">${money(dueSoonTotal)}</span>
@@ -240,6 +279,7 @@ export function renderDashboard(main, store) {
     const btn = ev.target.closest('[data-action]');
     if (!btn || !main.contains(btn)) return;
     const st = store.state;
+    if (btn.dataset.action === 'groceries') { openGroceries(store, now); return; }
     if (btn.dataset.action === 'transfer-work') {
       const from = st.accounts.find((a) => a.id === btn.dataset.id);
       const to = st.accounts.find((a) => a.type === 'checking' && !a.archived);

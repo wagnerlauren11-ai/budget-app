@@ -2,7 +2,7 @@
 // Picking Bills, Subscriptions or Debt payments in Review shows a list of your bills,
 // subscriptions or debts; the payment then counts for that bill's due date (no "Has this
 // payment been completed?" question) or pays down that debt, once the imports are uploaded.
-import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween } from './finance.js';
+import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor } from './finance.js';
 import { planCandidates } from './plans.js';
 import { dayKey } from './dates.js';
 import { storeKey } from './categorize.js';
@@ -29,8 +29,8 @@ export const linkOf = (t) => t.recurringId || t.cardId || t.debtId || '';
 // Amount already put toward one due date, from uploaded transactions and other waiting imports.
 function paidToward(s, itemId, key, skipId) {
   return round2([...s.transactions, ...(s.imports || [])]
-    .filter((x) => x.id !== skipId && x.recurringId === itemId && x.dueDate === key)
-    .reduce((a, x) => a + (Number(x.amount) || 0), 0));
+    .filter((x) => x.id !== skipId && x.recurringId === itemId)
+    .reduce((a, x) => a + shareFor(x, key), 0));
 }
 
 // Due dates of a bill or subscription around the payment, with paid status.

@@ -14,7 +14,7 @@ import { openBankFiles } from '../bankfiles.js';
 import { inRange, shortDate } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary, cardsByUsed,
-  ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, timeIncome, manualIncome, spendingByCategory,
+  ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, timeIncome, manualIncome, spendingByCategory, groceryFigures,
   goalStatus, goalSaved, round2,
 } from '../finance.js';
 
@@ -134,6 +134,7 @@ function activity(s) {
     for (const p of expenseParts(t)) spentBy[p.category] = (spentBy[p.category] || 0) + p.amount * k;
     spent += netAmount(s, t);
   }
+  spent -= groceryFigures(s, range).credit;
   const income = manualIncome(s, range) + timeIncome(s, range).total;
   const cats = Object.entries(spentBy).sort((a, b) => b[1] - a[1]);
   const maxCat = cats.length ? cats[0][1] : 0;
@@ -142,7 +143,7 @@ function activity(s) {
   for (let i = 5; i >= 0; i--) {
     const k = shiftMonth(ui.month, -i);
     const r = monthRange(k);
-    const total = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), r) ? netAmount(s, t) : 0), 0);
+    const total = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), r) ? netAmount(s, t) : 0), 0) - groceryFigures(s, r).credit;
     months.push({
       label: monthLabel(k, { month: 'short' }),
       title: monthLabel(k),

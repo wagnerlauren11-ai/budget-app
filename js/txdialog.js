@@ -4,9 +4,10 @@ import { openSplit } from './views/review.js';
 import { storeName } from './categorize.js';
 import { openDialog } from './dialog.js';
 import { options } from './ui.js';
-import { today, balance, ACCOUNT_TYPES } from './finance.js';
+import { today, balance, ACCOUNT_TYPES, parseDate, coveredDates } from './finance.js';
+import { shortDate } from './dates.js';
 import { openFixer } from './attention.js';
-import { bestDueDate } from './paylink.js';
+import { bestDueDate, dueDates } from './paylink.js';
 import { isRefundSource, isPaybackCategory, refundPickerHtml } from './refunds.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
@@ -54,6 +55,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       <label class="field" data-link-row>Which <span data-link-word>bill</span>?
         <select name="linkId"></select>
       </label>
+      <div class="field" data-due-row hidden></div>
       ${tx?.splits?.length > 1 ? `<p class="muted small" data-show="expense">Split: ${tx.splits.map((p) => `${escapeHtml(s.categories.find((c) => c.id === p.category)?.name || 'Other')} ${money(p.amount)}`).join(' + ')}. Changing the category or amount here removes the split.</p>` : ''}
       ${debts.length ? `
       <label class="field" data-show="expense" data-debt>Paying off debt
@@ -150,6 +152,35 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       el.category?.addEventListener('change', sync);
       el.toAccountId.addEventListener('change', sync);
       el.accountId.addEventListener('change', sync);
+      // Due dates this payment covers: tick more than one when a single payment covers several (e.g. two weeks of rent).
+      const dueRow = form.querySelector('[data-due-row]');
+      let dueSel = new Set(v.recurringId ? coveredDates(v) : []);
+      const dueHint = () => {
+        const n = dueRow.querySelectorAll('input:checked').length;
+        const hint = dueRow.querySelector('[data-due-hint]');
+        const amt = Math.round(parseFloat(el.amount.value) * 100) / 100;
+        if (hint) hint.textContent = n > 1 && amt > 0 ? `${money(amt)} counts as ${money(Math.round((amt / n) * 100) / 100)} toward each of these ${n} dates.` : n > 1 ? `The payment is split equally across these ${n} dates.` : '';
+      };
+      const renderDue = () => {
+        const linkId = el.type.value === 'expense' && !form.querySelector('[data-link-row]').hidden ? el.linkId.value : '';
+        if (!linkId || linkId === '__new') { dueRow.hidden = true; return; }
+        const when = el.date.value || today();
+        const list = dueDates(store.state, linkId, { id: tx?.id, date: when });
+        for (const k of dueSel) if (!list.some((d) => d.key === k)) list.push({ key: k, date: parseDate(k), before: 0, paid: false });
+        list.sort((a, b) => a.key.localeCompare(b.key));
+        if (!dueSel.size) { const best = bestDueDate(store.state, linkId, { id: tx?.id, date: when }); if (best) dueSel = new Set([best]); }
+        dueRow.innerHTML = `<div class="field-label">Due dates this payment covers</div>
+          ${list.map((d) => `<label class="check"><input type="checkbox" value="${d.key}" ${dueSel.has(d.key) ? 'checked' : ''}> ${shortDate(d.date)} · ${d.paid ? 'already paid' : d.before ? `${money(d.before)} paid so far` : 'unpaid'}</label>`).join('')}
+          <p class="muted small" data-due-hint></p>`;
+        dueRow.hidden = false;
+        dueHint();
+      };
+      form.addEventListener('change', (e) => {
+        if (e.target.closest('[data-due-row]')) { dueSel = new Set([...dueRow.querySelectorAll('input:checked')].map((i) => i.value)); dueHint(); return; }
+        if (e.target === el.linkId) dueSel = new Set();
+        if (['linkId', 'date', 'type', 'category'].includes(e.target.name)) renderDue();
+      });
+      el.amount.addEventListener('input', dueHint);
       const syncRefund = () => {
         form.querySelector('[data-refund-wrap]').hidden = !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
         form.querySelector('[data-payback-wrap]').hidden = !(el.type.value === 'expense' && isPaybackCategory(store.state, el.category.value));
@@ -157,6 +188,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       form.addEventListener('change', syncRefund);
       syncRefund();
       sync();
+      renderDue();
 
       // Remember category and account for repeat descriptions.
       el.payee.addEventListener('change', () => {
@@ -208,9 +240,12 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       };
       // The bill or subscription this paid, and which due date (kept if it was already set).
       const linkId = type === 'expense' && !form.querySelector('[data-link-row]').hidden ? el.linkId.value : '';
+      const ticked = [...form.querySelectorAll('[data-due-row] input:checked')].map((i) => i.value).sort();
+      data.dueDates = null;
       if (linkId && linkId !== '__new') {
         data.recurringId = linkId;
-        data.dueDate = (v.recurringId === linkId && v.dueDate) || bestDueDate(store.state, linkId, { id: tx?.id, date: data.date });
+        data.dueDate = ticked[0] || (v.recurringId === linkId && v.dueDate) || bestDueDate(store.state, linkId, { id: tx?.id, date: data.date });
+        if (ticked.length > 1) data.dueDates = ticked;
       } else if (type !== 'expense' && v.recurringId) {
         // Scheduled income keeps its link.
         data.recurringId = v.recurringId;

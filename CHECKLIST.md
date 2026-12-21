@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.25
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.26
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,11 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.26 (pull request merged)
+- [x] Grocery Money (income source with "grocer" in its name): not counted as income and taken out of what you spent on groceries in the same week or month, with no link to a purchase; Spent, budgets and Money left use the net. Home has a new **Groceries this month** tile; tap it for total spent, Grocery Money given to you and the net, with a This month / This week switch
+- [x] Total income only counts deposits marked Remote job, Babysitting or Other earned income (plain "Other", Grocery Money, Refunds / payback, Borrowed funds and unmarked deposits are left out)
+- [x] Bills: when paying a bill (e.g. Rent), tick more than one due date; one payment of $410 counts as $205 toward each of two $205 weeks, and both show Paid. Reopening the payment shows both ticked
+- [x] Version 3.26
 - [x] Publish version 3.25 (pull request merged)
 - [x] Review: after Skip or Looks right, the next transaction's card is scrolled to the top of the screen (the page header sits just above; scroll up to see it)
 - [x] Bank files: a line like "Checking: 12/1/26 last transaction added" and a **Last transaction history** button that lists every account with its last imported file and that file's last transaction date
