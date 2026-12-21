@@ -6,7 +6,7 @@ import { uid, escapeHtml, money, toast } from './utils.js';
 import { shortDate } from './dates.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
-import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
+import { guessCategory, guessSource, storeName, renamedPayee, ruleFor } from './categorize.js';
 import { readStatementPdf, pdfRows, parseReferenceLines } from './pdfimport.js';
 import { readStatementImage } from './ocrimport.js';
 import { autoLink } from './paylink.js';
@@ -135,8 +135,11 @@ export function buildRows(s, rows, cols, accountId, flip) {
     }
     if (!date || amt == null || amt === 0) continue;
     const raw = r[cols.desc] || '';
-    const payee = renamedPayee(s, cleanPayee(raw));
+    let payee = renamedPayee(s, cleanPayee(raw));
     const type = amt < 0 ? 'expense' : 'income';
+    // A saved rule can also carry the name you want shown for that store.
+    const nameRule = type === 'expense' ? (ruleFor(s, payee) || ruleFor(s, raw)) : null;
+    if (nameRule?.name) payee = nameRule.name;
     const amount = Math.round(Math.abs(amt) * 100) / 100;
     const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee);
     const dup = existing.some((t) => (t.accountId === accountId || t.toAccountId === accountId)

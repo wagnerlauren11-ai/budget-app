@@ -1,4 +1,5 @@
 import { formatDate, toast, download, escapeHtml, uid } from '../utils.js';
+import { encryptBackup, decryptBackup, isEncryptedBackup } from '../backupcrypto.js';
 import { openDialog } from '../dialog.js';
 import { registerFixer } from '../attention.js';
 import { mergeSetup } from '../setup.js';
@@ -122,7 +123,7 @@ export function renderSettings(main, store) {
 
     <section class="card">
       <h2>Backup</h2>
-      <p class="muted">Your data is stored only in this browser on this device. Download a backup regularly and keep it somewhere safe, such as iCloud Drive or Google Drive. You can also use a backup to move your data to another device.</p>
+      <p class="muted">Your data is stored only in this browser on this device. Download a backup regularly and keep it somewhere safe, such as iCloud Drive. Each backup is locked with a password you choose (the app never stores it, so don't forget it). Restore it on any device, including your computer, by choosing the file and typing the password. Older unlocked backups still restore normally.</p>
       <p class="muted">Last backup: <strong>${escapeHtml(lastBackup ? formatDate(lastBackup) : 'never')}</strong></p>
       <div class="btn-row">
         <button class="btn" id="btn-export" type="button">Download backup</button>
@@ -197,23 +198,56 @@ export function renderSettings(main, store) {
   };
 
   main.querySelector('#btn-export').addEventListener('click', () => {
-    const stamp = new Date().toISOString().slice(0, 10);
-    store.update((st) => { st.settings.lastBackupAt = new Date().toISOString(); });
-    download(`budget-backup-${stamp}.json`, store.exportJSON());
-    toast('Backup downloaded');
+    openDialog({
+      title: 'Password for this backup',
+      submitLabel: 'Download',
+      body: `
+        <p class="muted">The backup file is locked with this password. You need it to open the backup on your computer or to restore it. <strong>If you forget it, the backup cannot be opened.</strong></p>
+        <label class="field">Password<input name="pw" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
+        <label class="field">Type it again<input name="pw2" type="password" autocomplete="new-password"></label>`,
+      onSubmit(form) {
+        const pw = form.elements.pw.value;
+        if (pw.length < 6) return 'Use at least 6 characters.';
+        if (pw !== form.elements.pw2.value) return 'The two passwords do not match.';
+        const stamp = new Date().toISOString().slice(0, 10);
+        encryptBackup(store.exportJSON(), pw).then((out) => {
+          store.update((st) => { st.settings.lastBackupAt = new Date().toISOString(); });
+          download(`budget-backup-${stamp}.locked.json`, out);
+          toast('Locked backup downloaded');
+        }, () => toast('Could not make the backup.'));
+        return undefined;
+      },
+    });
   });
 
   main.querySelector('#file-import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    if (!confirm(`Replace all current data with the backup "${file.name}"? This cannot be undone.`)) return;
-    try {
-      store.importJSON(await file.text());
-      toast('Backup restored');
-    } catch (err) {
-      toast(err instanceof SyntaxError ? 'That file could not be read as a backup.' : err.message);
-    }
+    const text = await file.text();
+    const restore = (json) => {
+      if (!confirm(`Replace all current data with the backup "${file.name}"? This cannot be undone.`)) return;
+      try {
+        store.importJSON(json);
+        toast('Backup restored');
+      } catch (err) {
+        toast(err instanceof SyntaxError ? 'That file could not be read as a backup.' : err.message);
+      }
+    };
+    if (!isEncryptedBackup(text)) { restore(text); return; }
+    openDialog({
+      title: 'Backup password',
+      submitLabel: 'Unlock',
+      body: '<label class="field">Password<input name="pw" type="password" autocomplete="current-password"></label>',
+      onSubmit(form) {
+        const err = form.querySelector('.form-error');
+        decryptBackup(text, form.elements.pw.value).then((json) => {
+          form.closest('dialog').close();
+          restore(json);
+        }, (x) => { err.textContent = x.message; });
+        return 'Checking…';
+      },
+    });
   });
 
   main.querySelector('#file-setup').addEventListener('change', async (e) => {

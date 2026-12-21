@@ -10,8 +10,8 @@ import { options } from '../ui.js';
 import { shortDate } from '../dates.js';
 import { isRefundSource, isPaybackCategory, refundPickerHtml } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
-import { refLabel } from '../csvimport.js';
-import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
+import { refLabel, cleanPayee } from '../csvimport.js';
+import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee } from '../categorize.js';
 
 const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {} };
 
@@ -482,7 +482,8 @@ export function reviewClick(store, btn) {
         store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) applyLink(st, x, cat, L.linkId, L.due); });
       }
       delete ui.link[id];
-      if (changed && !t.splits) askRule(store, t.payee, cat);
+      if (t.type === 'expense' && !t.splits && (changed || renamedFrom(s, t))) askRule(store, t.payee, cat, undefined, { raw: t.raw, name: renamedFrom(s, t) ? t.payee : '' });
+      else if (changed && !t.splits) askRule(store, t.payee, cat);
       return false;
     }
     case 'edit-review': {
@@ -663,11 +664,15 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
-export function askRule(store, payee, category, next) {
+// Did you change this transaction's name from what the bank text gives?
+const renamedFrom = (s, t) => !!t.raw && !!t.payee && t.payee.trim().toLowerCase() !== String(renamedPayee(s, cleanPayee(t.raw))).trim().toLowerCase();
+
+export function askRule(store, payee, category, next, opts = {}) {
   const s = store.state;
-  const key = storeKey(payee);
-  const existing = ruleFor(s, payee);
-  if (existing && existing.category === category) { next?.(); return; }
+  const name = (opts.name || '').trim();
+  const key = storeKey(opts.raw && name ? cleanPayee(opts.raw) : payee);
+  const existing = ruleFor(s, opts.raw && name ? cleanPayee(opts.raw) : payee);
+  if (existing && existing.category === category && (!name || existing.name === name)) { next?.(); return; }
   const others = s.transactions.filter((t) => t.type === 'expense' && !t.review && !t.splits && storeKey(t.payee) === key && t.category !== category);
   const label = key.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   setTimeout(() => openDialog({
@@ -675,13 +680,13 @@ export function askRule(store, payee, category, next) {
     submitLabel: 'Always',
     cancelLabel: 'Just this once',
     body: `
-      <p class="muted">Future imports from ${escapeHtml(label)} will be sorted into ${escapeHtml(catName(s, category))} automatically.${existing ? ` This replaces your rule that files it under ${escapeHtml(catName(s, existing.category))}.` : ''} You can change rules in Settings.</p>
+      <p class="muted">Future imports from ${escapeHtml(label)} will be sorted into ${escapeHtml(catName(s, category))} automatically${name ? ` and shown in your app as <strong>${escapeHtml(name)}</strong>` : ''}.${name ? ' The bank\'s original text is still kept.' : ''}${existing ? ` This replaces your rule that files it under ${escapeHtml(catName(s, existing.category))}.` : ''} You can change rules in Settings.</p>
       ${others.length ? `<label class="check"><input type="checkbox" name="fixPast"> Also change ${others.length} past ${escapeHtml(label)} ${others.length === 1 ? 'entry' : 'entries'} to ${escapeHtml(catName(s, category))}</label>` : ''}`,
     onSubmit(form) {
       const fixPast = form.elements.fixPast?.checked;
       store.update((st) => {
         st.categoryRules = (st.categoryRules || []).filter((r) => r.match.toLowerCase() !== key);
-        st.categoryRules.push({ id: uid(), match: key, category, createdAt: new Date().toISOString() });
+        st.categoryRules.push({ id: uid(), match: key, category, ...(name ? { name } : {}), createdAt: new Date().toISOString() });
         if (fixPast) for (const o of others) { const t = st.transactions.find((x) => x.id === o.id); if (t) t.category = category; }
       });
       toast(`Rule saved: ${label} → ${catName(s, category)}`);
@@ -697,7 +702,7 @@ function openEdit(store, t) {
   openDialog({
     title: 'Edit transaction',
     body: `
-      <label class="field">Name
+      <label class="field">Name shown in your app
         <input name="payee" maxlength="80" autocomplete="off" value="${escapeHtml(t.payee || '')}" placeholder="Store or description">
       </label>
       <label class="field">Amount
@@ -710,7 +715,9 @@ function openEdit(store, t) {
       </div>
       <label class="field">Notes
         <textarea class="note-input" name="note" rows="3" maxlength="1000" placeholder="Optional: anything else about this transaction">${escapeHtml(t.note || '')}</textarea>
-      </label>`,
+      </label>
+      ${t.raw && t.type === 'expense' ? `<p class="muted small">Bank text (kept as is): <span class="raw-desc small">${escapeHtml(t.raw)}</span></p>
+      <label class="check"><input type="checkbox" name="remember"> Always file future "${escapeHtml(storeKey(cleanPayee(t.raw)).replace(/\b[a-z]/g, (c) => c.toUpperCase()))}" transactions under ${escapeHtml(catName(store.state, ui.picked[t.id] ?? t.category))} and show them with this name</label>` : ''}`,
     onSubmit(form) {
       const el = form.elements;
       const payee = storeName(el.payee.value.trim());
@@ -726,8 +733,17 @@ function openEdit(store, t) {
         if (Math.abs(x.amount - amount) > 0.005) { x.amount = amount; x.splits = null; }
         setDirection(st, x, type);
       });
+      if (el.remember?.checked && t.raw && type === 'expense') {
+        const cat = ui.picked[t.id] ?? t.category;
+        const key = storeKey(cleanPayee(t.raw));
+        const renamed = payee.toLowerCase() !== String(cleanPayee(t.raw)).toLowerCase();
+        store.update((st) => {
+          st.categoryRules = (st.categoryRules || []).filter((r) => r.match.toLowerCase() !== key);
+          st.categoryRules.push({ id: uid(), match: key, category: cat, ...(renamed ? { name: payee } : {}), createdAt: new Date().toISOString() });
+        });
+        toast(`Rule saved: ${key} → ${catName(store.state, cat)}${renamed ? ` as ${payee}` : ''}`);
+      } else toast('Saved');
       delete ui.picked[t.id];
-      toast('Saved');
       return undefined;
     },
   });
