@@ -781,3 +781,13 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .swipe-row.swipe-ready { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
 .swipe-hint { margin: 6px 0 2px; }
 .group-items { overflow-x: hidden; }
+
+/* Notes on a transaction: first part in the list, tap Show more for the rest */
+.entry-wrap { border-bottom: 1px solid var(--border); }
+.entry-wrap:last-child { border-bottom: none; }
+.entry-wrap .entry-row { border-bottom: none; }
+.entry-note { display: flex; align-items: baseline; gap: 4px; padding: 0 4px 10px; font-size: 0.8125rem; color: var(--muted, inherit); }
+.entry-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entry-note-text.open { white-space: pre-wrap; }
+.entry-note .btn-link { padding: 0 4px; white-space: nowrap; }
+.note-input { min-height: 80px; }

@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.21
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.22
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,11 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.22 (committed on branch claude/version-3-22; waiting to be pushed and merged)
+- [x] Zelle payments are never put in a "Review by store" group; they are always reviewed one at a time (matches "zelle" in the bank description, the name, or a cross-referenced Zelle description)
+- [x] Rescan keeps names you changed (Rename or Edit), in both "Keep past choices" and "Start fresh", and Review shows the changed name
+- [x] Notes box (several lines) when you add or edit a transaction, and in Review's Edit; Money › Activity shows the first part of the note with **Show more / Show less**; notes stay after a rescan
+- [x] Version 3.22
 - [x] Publish version 3.21 (Claude merged the pull request)
 - [x] "+ Add new income source…" in Review (one at a time and Check and upload) and in Add transaction
 - [x] Cross-referencing fixed: Zelle-style screenshots are read loosely (name, amount, date and memo on separate lines; "Today"/"Yesterday"; dates without a year), a single file can be "Descriptions only" for transactions already in the app, and the file card lists what was read and what matched

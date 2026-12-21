@@ -17,7 +17,8 @@ import {
   goalStatus, goalSaved, round2,
 } from '../finance.js';
 
-const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '' };
+const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '', openNotes: new Set() };
+const NOTE_PREVIEW = 40;
 const SUBS = [['activity', 'Activity'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['savings', 'Savings']];
 
 export function renderMoney(main, store, sub) {
@@ -70,15 +71,23 @@ function txRow(s, t, dupes = new Set()) {
   }
   if (t.auto) sub += ' · automatic';
   if (t.review) sub += ' · to review';
-  if (t.note) sub += ` · ${t.note}`;
-  return `
+  const note = (t.note || '').trim();
+  const long = note.length > NOTE_PREVIEW || note.includes('\n');
+  const open = long && ui.openNotes.has(t.id);
+  const preview = long ? `${note.split('\n')[0].slice(0, NOTE_PREVIEW).trimEnd()}…` : note;
+  const noteBlock = note ? `
+    <div class="entry-note">
+      <span class="entry-note-text${open ? ' open' : ''}">${escapeHtml(open ? note : preview)}</span>
+      ${long ? `<button type="button" class="btn-link small" data-action="toggle-note" data-id="${t.id}" aria-expanded="${open}">${open ? 'Show less' : 'Show more'}</button>` : ''}
+    </div>` : '';
+  return `${note ? '<div class="entry-wrap">' : ''}
     <button type="button" class="entry-row" data-action="edit-tx" data-id="${t.id}">
       <span class="entry-main">
         <span class="entry-title">${escapeHtml(title)}${dupes.has(t.id) ? ' <span class="chip warn">Possible duplicate</span>' : ''}</span>
         <span class="entry-sub muted">${escapeHtml(sub)}</span>
       </span>
       <span class="entry-nums">${amount}</span>
-    </button>`;
+    </button>${noteBlock}${note ? '</div>' : ''}`;
 }
 
 function txList(s) {
@@ -656,6 +665,9 @@ function bind(main, store, tab) {
       case 'edit-tx':
         if (duplicateIds(s).has(id)) return reviewDuplicates(store, id);
         return openTransactionDialog(store, { tx: s.transactions.find((t) => t.id === id) });
+      case 'toggle-note':
+        if (ui.openNotes.has(id)) ui.openNotes.delete(id); else ui.openNotes.add(id);
+        return rerender();
       case 'month-prev': ui.month = shiftMonth(ui.month, -1); return rerender();
       case 'month-next': ui.month = shiftMonth(ui.month, 1); return rerender();
       case 'month-today': ui.month = monthKey(new Date()); return rerender();

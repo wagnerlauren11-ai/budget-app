@@ -64,8 +64,8 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       <label class="field">Date
         <input name="date" type="date" required value="${escapeHtml(v.date)}">
       </label>
-      <label class="field">Note
-        <input name="note" maxlength="200" value="${escapeHtml(v.note || '')}" placeholder="Optional">
+      <label class="field">Notes
+        <textarea class="note-input" name="note" rows="3" maxlength="1000" placeholder="Optional: anything else about this transaction">${escapeHtml(v.note || '')}</textarea>
       </label>`,
     onOpen(form, close) {
       const el = form.elements;
