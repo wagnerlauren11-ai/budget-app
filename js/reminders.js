@@ -2,7 +2,7 @@
 // Without a server, a phone can't wake the app on a schedule, so reminders are checked
 // whenever the app is opened or brought back to the front. Each bill is announced once a day.
 // The home-screen icon badge shows how many bills are due or overdue (where the phone supports it).
-import { addDays, startOfDay, dayKey } from './dates.js';
+import { addDays, startOfDay, dayKey, shortDate } from './dates.js';
 import { schedule } from './finance.js';
 import { money } from './utils.js';
 
@@ -19,7 +19,7 @@ export function dueSoon(s, days) {
 }
 
 function reminderText(o) {
-  if (o.days < 0) return `${money(o.item.amount)} was due ${o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  if (o.days < 0) return `${money(o.item.amount)} was due ${shortDate(o.date)}`;
   if (o.days === 0) return `${money(o.item.amount)} is due today`;
   if (o.days === 1) return `${money(o.item.amount)} is due tomorrow`;
   return `${money(o.item.amount)} is due ${o.date.toLocaleDateString(undefined, { weekday: 'long' })}`;

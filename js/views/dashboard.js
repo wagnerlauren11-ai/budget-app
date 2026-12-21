@@ -1,5 +1,5 @@
 import { formatDate, daysSince, money, escapeHtml } from '../utils.js';
-import { periodRange, clockTime, addDays, startOfDay, dayKey } from '../dates.js';
+import { periodRange, clockTime, addDays, startOfDay, dayKey, shortDate } from '../dates.js';
 import { totals, fmtHours } from '../timecalc.js';
 import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
@@ -18,7 +18,7 @@ const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { 
 
 const listJoin = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
-const shortDay = (k) => new Date(`${k}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const shortDay = (k) => shortDate(k);
 const FREQ_WORDS = { weekly: 'Every week', biweekly: 'Every 2 weeks', monthly: 'Every month', yearly: 'Every year' };
 
 export function renderDashboard(main, store) {
@@ -64,7 +64,7 @@ export function renderDashboard(main, store) {
   const target = goals.reduce((a, g) => a + g.target, 0);
   const w = plan.current;
 
-  const today = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const today = shortDate(now);
 
   main.innerHTML = `
     <header class="page-header">
@@ -117,8 +117,8 @@ export function renderDashboard(main, store) {
       <section class="card alerts" role="note">
         <h2>Needs attention</h2>
         <ul class="alert-list">
-          ${unpaid.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> ${o.status === 'overdue' ? 'Overdue' : 'Not paid'}</span> <button type="button" class="link-like" data-action="pay-now" data-id="${o.item.id}" data-date="${dayKey(o.date)}">${escapeHtml(o.item.name)} · ${money(o.item.amount)} ${o.days < 0 ? 'was' : 'is'} due ${o.days === 0 ? 'today' : o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. Tap to record it once paid</button></li>`).join('')}
-          ${dupes.map((g) => `<li><span class="chip warn">Duplicate?</span> <button type="button" class="link-like" data-action="dupes" data-id="${g[0].id}">${escapeHtml(g[0].payee)} · ${money(g[0].amount)} on ${parseDate(g[0].date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} is entered ${g.length} times</button></li>`).join('')}
+          ${unpaid.map((o) => `<li><span class="chip over"><span aria-hidden="true">!</span> ${o.status === 'overdue' ? 'Overdue' : 'Not paid'}</span> <button type="button" class="link-like" data-action="pay-now" data-id="${o.item.id}" data-date="${dayKey(o.date)}">${escapeHtml(o.item.name)} · ${money(o.item.amount)} ${o.days < 0 ? 'was' : 'is'} due ${o.days === 0 ? 'today' : shortDate(o.date)}. Tap to record it once paid</button></li>`).join('')}
+          ${dupes.map((g) => `<li><span class="chip warn">Duplicate?</span> <button type="button" class="link-like" data-action="dupes" data-id="${g[0].id}">${escapeHtml(g[0].payee)} · ${money(g[0].amount)} on ${shortDate(g[0].date)} is entered ${g.length} times</button></li>`).join('')}
           ${budgetAlerts.map((r) => `<li><span class="chip ${r.spent > r.budget ? 'over' : 'warn'}">${r.spent > r.budget ? '<span aria-hidden="true">!</span> Over budget' : 'Almost used'}</span> ${escapeHtml(r.cat.name)} · ${money(r.spent)} of ${money(r.budget)}</li>`).join('')}
           ${toCheck ? `<li><span class="chip warn">Review</span> <a href="#/money/review">${toCheck} imported transaction${toCheck === 1 ? '' : 's'} to check categories</a></li>` : ''}
           ${rateAlerts.map((a) => `<li><span class="chip warn">Missing</span> <button type="button" class="link-like" data-action="fix" data-kind="account" data-id="${a.id}" data-fields="apr">${escapeHtml(a.name)}: look up the interest rate (APR) and add it</button></li>`).join('')}
@@ -136,7 +136,7 @@ export function renderDashboard(main, store) {
               <div class="paid-info">
                 <strong>${escapeHtml(o.item.name)}</strong>
                 <span class="paid-row-amt">${money(o.item.amount)}</span>
-                <span class="muted small block">${o.days === 0 ? 'Due today' : `${o.status === 'overdue' ? 'Was due' : 'Due'} ${o.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`}${o.item.accountId ? ` · ${escapeHtml(s.accounts.find((a) => a.id === o.item.accountId)?.name || '')}` : ''}</span>
+                <span class="muted small block">${o.days === 0 ? 'Due today' : `${o.status === 'overdue' ? 'Was due' : 'Due'} ${shortDate(o.date)}`}${o.item.accountId ? ` · ${escapeHtml(s.accounts.find((a) => a.id === o.item.accountId)?.name || '')}` : ''}</span>
               </div>
               <div class="paid-buttons" role="group" aria-label="Has ${escapeHtml(o.item.name)} been paid?">
                 <button type="button" class="btn" data-action="paid-yes" data-id="${o.item.id}" data-date="${dayKey(o.date)}">Yes</button>

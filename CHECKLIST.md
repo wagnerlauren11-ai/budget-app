@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.24
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.25
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,12 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.25 (pull request merged)
+- [x] Review: after Skip or Looks right, the next transaction's card is scrolled to the top of the screen (the page header sits just above; scroll up to see it)
+- [x] Bank files: a line like "Checking: 12/1/26 last transaction added" and a **Last transaction history** button that lists every account with its last imported file and that file's last transaction date
+- [x] Every date uses month/day/2-digit year with digits only (12/1/26): Home header, transaction day headings, Review, bills and due dates, Bank files, time weeks, backup and version times, refunds. Month-only labels (December 2026, chart months) and weekday names are unchanged
+- [x] Payback (paying someone back): new withdrawal category "Payback" (added automatically); picking it shows a search (name or date) for the "Borrowed funds" deposit you're paying back. Borrowed funds are never counted as income; the payback counts as spending; the deposit shows "Paid back $40 · still owe $60"
+- [x] Version 3.25
 - [x] Publish version 3.24 (pull request merged)
 - [x] Income source "Refunds / payback" (any source named refund or payback): not counted as income; Add/Edit transaction and Review show a search (by name or date) to pick the withdrawal it refunds; the withdrawal shows "Refunded $20 · net $30" and budgets, Spent and category totals use the net
 - [x] Version 3.24

@@ -13,6 +13,13 @@ export const isRefundSource = (s, sourceId) => {
 };
 export const isRefund = (s, t) => t.type === 'income' && isRefundSource(s, t.source);
 
+// Payback: you borrowed money ("Borrowed funds" income source, never counted as income) and a withdrawal in the
+// "Payback" category pays it back (t.paybackOf = the borrowed deposit's id). The payback counts as spending.
+export const isBorrowedSource = (s, sourceId) => /borrow/i.test((s.incomeSources || []).find((x) => x.id === sourceId)?.name || '');
+export const isBorrowed = (s, t) => t.type === 'income' && isBorrowedSource(s, t.source);
+export const isPaybackCategory = (s, catId) => /pay ?back/i.test((s.categories || []).find((c) => c.id === catId)?.name || '');
+export const paidBackOn = (s, depositId) => r2((s.transactions || []).reduce((a, t) => a + (t.type === 'expense' && t.paybackOf === depositId ? Number(t.amount) || 0 : 0), 0));
+
 // How much has been refunded on a withdrawal, and what it cost after refunds.
 export function refundedOn(s, expenseId) {
   return r2((s.transactions || []).reduce((a, t) => a + (t.type === 'income' && t.refundOf === expenseId ? Number(t.amount) || 0 : 0), 0));
@@ -34,41 +41,42 @@ function haystack(t) {
 }
 const label = (t) => {
   const [y, m, d] = String(t.date || '').split('-').map(Number);
-  return `${MONTHS[m - 1] ? MONTHS[m - 1][0].toUpperCase() + MONTHS[m - 1].slice(1) : ''} ${d}, ${y}`;
+  return `${m}/${d}/${String(y).slice(2)}`;
 };
 
-export function refundCandidates(s, excludeId) {
+export function refundCandidates(s, excludeId, kind = 'refund') {
   return [...(s.transactions || []), ...(s.imports || [])]
-    .filter((t) => t.type === 'expense' && t.id !== excludeId)
+    .filter((t) => t.id !== excludeId && (kind === 'payback' ? isBorrowed(s, t) : t.type === 'expense'))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 400);
 }
 
 // mode "local": a form picks it into a hidden input. Otherwise each row fires data-action="pick-refund".
-export function refundPickerHtml(s, { selectedId = '', excludeId = '', mode = 'local', ownerId = '' } = {}) {
+export function refundPickerHtml(s, { selectedId = '', excludeId = '', mode = 'local', ownerId = '', kind = 'refund' } = {}) {
+  const pay = kind === 'payback';
   const chosen = selectedId && [...(s.transactions || []), ...(s.imports || [])].find((t) => t.id === selectedId);
   const summary = chosen
-    ? `<div class="refund-chosen"><span><strong>${esc(chosen.payee || 'Withdrawal')}</strong><span class="muted small block">${label(chosen)} · ${fmt(chosen.amount)}</span></span><button type="button" class="btn-link small" data-refund-change ${mode === 'local' ? '' : `data-action="change-refund" data-id="${esc(ownerId)}"`}>Change</button></div>`
+    ? `<div class="refund-chosen"><span><strong>${esc(chosen.payee || 'Withdrawal')}</strong><span class="muted small block">${label(chosen)} · ${fmt(chosen.amount)}${pay ? ` · ${fmt(paidBackOn(s, chosen.id))} paid back so far` : ''}</span></span><button type="button" class="btn-link small" data-refund-change ${mode === 'local' ? '' : `data-action="change-refund" data-id="${esc(ownerId)}"`}>Change</button></div>`
     : '';
-  const rows = refundCandidates(s, excludeId).map((t) => {
-    const already = refundedOn(s, t.id);
+  const rows = refundCandidates(s, excludeId, kind).map((t) => {
+    const already = pay ? paidBackOn(s, t.id) : refundedOn(s, t.id);
     const attrs = mode === 'local' ? `data-refund-pick="${t.id}"` : `data-refund-pick="${t.id}" data-action="pick-refund" data-id="${esc(ownerId)}" data-expense="${t.id}"`;
     return `<button type="button" class="refund-row" ${attrs} data-hay="${esc(haystack(t))}">
-      <span><strong>${esc(t.payee || 'Withdrawal')}</strong><span class="muted small block">${label(t)}${already ? ` · ${fmt(already)} refunded so far` : ''}</span></span>
-      <span class="amt">&minus;${fmt(t.amount)}</span></button>`;
+      <span><strong>${esc(t.payee || 'Withdrawal')}</strong><span class="muted small block">${label(t)}${already ? ` · ${fmt(already)} ${pay ? 'paid back' : 'refunded'} so far` : ''}</span></span>
+      <span class="amt">${pay ? '+' : '&minus;'}${fmt(t.amount)}</span></button>`;
   }).join('');
   return `
     <div class="refund-picker" data-refund-picker data-mode="${mode}">
-      <input type="hidden" name="refundOf" value="${esc(selectedId)}">
-      <div class="field-label">Which purchase was refunded?</div>
-      <p class="muted small">Refunds and payback aren't counted as income. They're subtracted from the withdrawal you choose.</p>
+      <input type="hidden" name="${pay ? 'paybackOf' : 'refundOf'}" value="${esc(selectedId)}">
+      <div class="field-label">${pay ? 'Which borrowed money are you paying back?' : 'Which purchase was refunded?'}</div>
+      <p class="muted small">${pay ? "Borrowed funds aren't counted as income. This payment counts as spending, and it's tracked against the deposit you choose." : "Refunds and payback aren't counted as income. They're subtracted from the withdrawal you choose."}</p>
       <div class="refund-chosen-wrap">${summary}</div>
       <div class="refund-find" ${chosen ? 'hidden' : ''}>
-        <input type="search" data-refund-search placeholder="Search by name or date (Target, Dec 21, 12/21)" autocomplete="off" aria-label="Search withdrawals">
-        <div class="refund-list" role="listbox">${rows || '<p class="muted small">No withdrawals to choose from yet.</p>'}</div>
-        <p class="muted small refund-none" hidden>No withdrawals match.</p>
+        <input type="search" data-refund-search placeholder="${pay ? 'Search borrowed deposits by name or date (12/21)' : 'Search by name or date (Target, Dec 21, 12/21)'}" autocomplete="off" aria-label="${pay ? 'Search borrowed deposits' : 'Search withdrawals'}">
+        <div class="refund-list" role="listbox">${rows || `<p class="muted small">${pay ? 'No borrowed deposits yet. Record the borrowed money first (income source: Borrowed funds).' : 'No withdrawals to choose from yet.'}</p>`}</div>
+        <p class="muted small refund-none" hidden>Nothing matches.</p>
       </div>
-      ${chosen ? '' : '<p class="small text-warn">Not linked yet: until you choose one, this money is left out of income and doesn\'t reduce any purchase.</p>'}
+      ${chosen ? '' : `<p class="small text-warn">Not linked yet: ${pay ? 'until you choose one, this payment isn\'t tracked against any borrowed money.' : 'until you choose one, this money is left out of income and doesn\'t reduce any purchase.'}</p>`}
     </div>`;
 }
 
@@ -91,14 +99,14 @@ if (typeof document !== 'undefined') {
     const root = e.target.closest?.('[data-refund-picker]');
     if (!root) return;
     if (e.target.closest('[data-refund-change]') && root.dataset.mode === 'local') {
-      root.querySelector('[name=refundOf]').value = '';
+      root.querySelector('input[type=hidden]').value = '';
       root.querySelector('.refund-chosen-wrap').innerHTML = '';
       root.querySelector('.refund-find').hidden = false;
       return;
     }
     const row = e.target.closest('[data-refund-pick]');
     if (!row || root.dataset.mode !== 'local') return;
-    root.querySelector('[name=refundOf]').value = row.dataset.refundPick;
+    root.querySelector('input[type=hidden]').value = row.dataset.refundPick;
     root.querySelector('.refund-chosen-wrap').innerHTML = `<div class="refund-chosen"><span>${row.querySelector('span').innerHTML}</span><button type="button" class="btn-link small" data-refund-change>Change</button></div>`;
     root.querySelector('.refund-find').hidden = true;
     root.querySelector('.text-warn')?.remove();

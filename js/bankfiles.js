@@ -2,11 +2,12 @@
 // (Money › Activity › Bank files, and a link on the Review page.)
 import { openDialog } from './dialog.js';
 import { escapeHtml, toast } from './utils.js';
+import { shortDate } from './dates.js';
 import { getFile, deleteFile } from './filestore.js';
 import { rescanFile, keepFile } from './csvimport.js';
 
 const KIND = { pdf: 'PDF statement', csv: 'CSV file', image: 'Photo' };
-const when = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const when = (iso) => shortDate(iso);
 
 function counts(s, id) {
   return {
@@ -15,19 +16,39 @@ function counts(s, id) {
   };
 }
 
+// Dates are kept as YYYY-MM-DD; shown as 12/1/26.
+const short = (key) => shortDate(key);
+
+// The newest transaction date in an imported file (waiting in Review or already uploaded).
+function lastDate(s, fileId) {
+  const dates = [...s.imports, ...s.transactions].filter((t) => t.fileId === fileId).map((t) => t.date).filter(Boolean).sort();
+  return dates.length ? dates[dates.length - 1] : null;
+}
+
+// The last statement imported into an account, and the date of the last transaction in it.
+function lastForAccount(s, accountId) {
+  const file = s.bankFiles.filter((f) => f.role !== 'ref' && f.accountId === accountId).sort((a, b) => b.importedAt.localeCompare(a.importedAt))[0];
+  return file ? { file, date: lastDate(s, file.id) } : null;
+}
+
 const refUses = (s, id) => [...s.imports, ...s.transactions].filter((t) => t.refFileId === id).length;
 
 export function openBankFiles(store) {
   const s = store.state;
   const files = [...s.bankFiles].sort((a, b) => b.importedAt.localeCompare(a.importedAt));
   const acct = (id) => s.accounts.find((a) => a.id === id)?.name || 'No account';
+  // The most recent import across all accounts, e.g. "Checking: 12/1/26".
+  const latest = files.filter((f) => f.role !== 'ref' && f.accountId).map((f) => ({ f, date: lastDate(s, f.id) })).find((x) => x.date);
+  const lastLine = latest ? `<p><strong>${escapeHtml(acct(latest.f.accountId))}: ${short(latest.date)}</strong> <span class="muted small">last transaction added</span></p>` : '';
+  const historyBtn = '<p><button type="button" class="btn secondary" data-history>Last transaction history</button></p>';
   openDialog({
     title: 'Bank files',
     submitLabel: 'Done',
     cancelLabel: null,
     body: !files.length
-      ? '<p class="muted">No bank files yet. Use Import bank file to add a statement (PDF, CSV or photo).</p>'
+      ? `${historyBtn}<p class="muted">No bank files yet. Use Import bank file to add a statement (PDF, CSV or photo).</p>`
       : `
+      ${lastLine}${historyBtn}
       <p class="muted small">Statements you imported, kept on this device only. Rescan reads a file again: its transactions are removed and come back into Review.</p>
       <div class="file-list">
         ${files.map((f) => {
@@ -54,7 +75,8 @@ export function openBankFiles(store) {
       form.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.view) { close(); viewFile(store, b.dataset.view); }
+        if (b.dataset.history !== undefined) { close(); openHistory(store); }
+        else if (b.dataset.view) { close(); viewFile(store, b.dataset.view); }
         else if (b.dataset.rescan) { close(); askRescan(store, b.dataset.rescan); }
         else if (b.dataset.del) { close(); askDelete(store, b.dataset.del); }
       });
@@ -70,6 +92,32 @@ export function openBankFiles(store) {
       });
     },
     onSubmit: () => undefined,
+  });
+}
+
+// Every account with the last file imported into it and that file's last transaction date.
+function openHistory(store) {
+  const s = store.state;
+  const accounts = s.accounts.filter((a) => !a.archived).sort((a, b) => a.name.localeCompare(b.name));
+  openDialog({
+    title: 'Last transaction history',
+    submitLabel: 'Back',
+    cancelLabel: null,
+    body: !accounts.length ? '<p class="muted">No accounts yet.</p>' : `
+      <div class="file-list">
+        ${accounts.map((a) => {
+          const last = lastForAccount(s, a.id);
+          return `
+          <div class="file-row">
+            <span>
+              <strong>${escapeHtml(a.name)}: ${last?.date ? short(last.date) : 'none yet'}</strong>
+              <span class="muted small block">${last ? `${escapeHtml(last.file.name)} · imported ${when(last.file.importedAt)}${last.date ? '' : ' · no transactions in it'}` : 'No file uploaded for this account yet'}</span>
+            </span>
+          </div>`;
+        }).join('')}
+      </div>`,
+    onSubmit: () => undefined,
+    onClose: () => { setTimeout(() => openBankFiles(store), 0); },
   });
 }
 

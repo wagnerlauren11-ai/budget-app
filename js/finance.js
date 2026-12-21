@@ -1,7 +1,7 @@
 // Money math shared by every page. Pure functions of the saved state.
 import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
-import { isRefundSource, keptShare } from './refunds.js';
+import { isRefundSource, isBorrowedSource, keptShare } from './refunds.js';
 import { entryEarnings } from './timecalc.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -252,7 +252,7 @@ export function timeIncome(s, range) {
 }
 
 export function manualIncome(s, range) {
-  return round2(s.transactions.reduce((a, t) => a + (t.type === 'income' && !isRefundSource(s, t.source) && inRange(parseDate(t.date), range) ? t.amount : 0), 0));
+  return round2(s.transactions.reduce((a, t) => a + (t.type === 'income' && !isRefundSource(s, t.source) && !isBorrowedSource(s, t.source) && inRange(parseDate(t.date), range) ? t.amount : 0), 0));
 }
 
 // ---------- Monthly earnings goal ----------

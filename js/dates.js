@@ -58,6 +58,14 @@ export function hms(ms) {
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
 }
 
+// Every date in the app reads month/day/2-digit year, digits only: 12/1/26.
+export function shortDate(value) {
+  if (!value) return '—';
+  const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00`) : new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`;
+}
+
 export const clockTime = (d) => new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 export function periodLabel(period, range) {
@@ -65,8 +73,5 @@ export function periodLabel(period, range) {
   if (period === 'year') return String(s.getFullYear());
   if (period === 'month') return s.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const last = addDays(range.end, -1);
-  const sameMonth = s.getMonth() === last.getMonth();
-  const a = s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const b = last.toLocaleDateString(undefined, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' });
-  return `${a} – ${b}, ${last.getFullYear()}`;
+  return `${shortDate(s)} – ${shortDate(last)}`;
 }

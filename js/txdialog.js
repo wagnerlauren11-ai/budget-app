@@ -7,7 +7,7 @@ import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES } from './finance.js';
 import { openFixer } from './attention.js';
 import { bestDueDate } from './paylink.js';
-import { isRefundSource, refundPickerHtml } from './refunds.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml } from './refunds.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -63,6 +63,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         <select name="source">${options(s.incomeSources, v.source || s.incomeSources[0]?.id)}<option value="__new">+ Add new income source…</option></select>
       </label>
       <div class="field" data-refund-wrap hidden>${refundPickerHtml(s, { selectedId: v.refundOf || '', excludeId: tx?.id })}</div>
+      <div class="field" data-payback-wrap hidden>${refundPickerHtml(s, { selectedId: v.paybackOf || '', excludeId: tx?.id, kind: 'payback' })}</div>
       <label class="field">Date
         <input name="date" type="date" required value="${escapeHtml(v.date)}">
       </label>
@@ -151,6 +152,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       el.accountId.addEventListener('change', sync);
       const syncRefund = () => {
         form.querySelector('[data-refund-wrap]').hidden = !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
+        form.querySelector('[data-payback-wrap]').hidden = !(el.type.value === 'expense' && isPaybackCategory(store.state, el.category.value));
       };
       form.addEventListener('change', syncRefund);
       syncRefund();
@@ -199,6 +201,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
         goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
         refundOf: type === 'income' && isRefundSource(store.state, el.source.value) ? el.refundOf.value || null : null,
+        paybackOf: type === 'expense' && isPaybackCategory(store.state, el.category.value) ? el.paybackOf.value || null : null,
         recurringId: null,
         review: false,
         dueDate: null,
