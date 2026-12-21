@@ -1,7 +1,7 @@
 // Offline support. Network first, so updates you push to GitHub show up right away;
 // falls back to the saved copy when there is no connection.
 // Bump CACHE when adding new files so offline first-launch includes them.
-const CACHE = 'budget-v3.27'; // match APP_VERSION in js/version.js
+const CACHE = 'budget-v3.28'; // match APP_VERSION in js/version.js
 const ASSETS = [
   './',
   'index.html',
@@ -51,7 +51,8 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  // cache: 'reload' skips the browser's own 10-minute copy, so a new version never installs old files.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -67,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
