@@ -5,13 +5,13 @@ import { monthNav, progress, tabs, options, ring } from '../ui.js';
 import { planProgress, debtNames } from '../plans.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
 import { expenseParts } from '../categorize.js';
-import { netAmount, keptShare, refundedOn, isRefund } from '../refunds.js';
+import { netAmount, keptShare, refundedOn, isRefund, isBorrowed, paidBackOn } from '../refunds.js';
 import { duplicateIds, reviewDuplicates } from '../attention.js';
-import { renderReview, reviewCount, reviewClick, reviewChange } from './review.js';
+import { renderReview, reviewCount, reviewClick, reviewChange, takeScrollToCard } from './review.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { openCsvImport } from '../csvimport.js';
 import { openBankFiles } from '../bankfiles.js';
-import { inRange } from '../dates.js';
+import { inRange, shortDate } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary, cardsByUsed,
   ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, timeIncome, manualIncome, spendingByCategory,
@@ -36,6 +36,10 @@ export function renderMoney(main, store, sub) {
     ${tabs('money', subs, tab)}
     ${body}`;
   bind(main, store, tab);
+  if (tab === 'review' && takeScrollToCard()) {
+    // Put the review card at the top of the screen; the header is just above if you scroll up.
+    requestAnimationFrame(() => main.querySelector('section.card')?.scrollIntoView({ block: 'start' }));
+  }
 }
 
 // ================= Activity =================
@@ -75,6 +79,14 @@ function txRow(s, t, dupes = new Set()) {
     const orig = s.transactions.find((x) => x.id === t.refundOf);
     sub += orig ? ` · refund of ${orig.payee || 'a purchase'}` : ' · refund, not linked';
   }
+  if (isBorrowed(s, t)) {
+    const back = paidBackOn(s, t.id);
+    sub += back > 0 ? ` · Paid back ${money(back)} · still owe ${money(Math.max(0, t.amount - back))}` : ' · borrowed, not income';
+  }
+  if (t.type === 'expense' && t.paybackOf) {
+    const dep = s.transactions.find((x) => x.id === t.paybackOf);
+    sub += ` · payback${dep ? ` of ${dep.payee || 'borrowed funds'}` : ''}`;
+  }
   if (t.auto) sub += ' · automatic';
   if (t.review) sub += ' · to review';
   const note = (t.note || '').trim();
@@ -107,7 +119,7 @@ function txList(s) {
   }
   return [...days.entries()].map(([date, ts]) => `
     <div class="day-group">
-      <div class="day-head"><span>${parseDate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
+      <div class="day-head"><span>${shortDate(date)}</span></div>
       ${ts.map((t) => txRow(s, t, dupes)).join('')}
     </div>`).join('');
 }

@@ -3,7 +3,7 @@ import { registerFixer, askAboutBlanks } from '../attention.js';
 import { openDialog } from '../dialog.js';
 import { monthNav, statusChip, options } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
-import { addDays, startOfWeek, dayKey } from '../dates.js';
+import { addDays, startOfWeek, dayKey, shortDate } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, schedule, monthlyCost, FREQUENCIES, RECURRING_KINDS, today, paidSoFar, parseDate,
 } from '../finance.js';
@@ -64,7 +64,7 @@ function occRow(o) {
         <span class="date-badge" aria-hidden="true"><strong>${o.date.getDate()}</strong><span>${o.date.toLocaleDateString(undefined, { weekday: 'short' })}</span></span>
         <span class="entry-main">
           <span class="entry-title">${escapeHtml(o.item.name)}</span>
-          <span class="entry-sub muted">${RECURRING_KINDS[o.item.kind]}${o.item.autopay ? ' · autopay' : ''} · ${o.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${o.part ? ` · ${money(o.part)} paid so far` : ''}</span>
+          <span class="entry-sub muted">${RECURRING_KINDS[o.item.kind]}${o.item.autopay ? ' · autopay' : ''} · ${shortDate(o.date)}${o.part ? ` · ${money(o.part)} paid so far` : ''}</span>
         </span>
         <span class="entry-nums"><span>${income ? '+' : ''}${money(o.paid ? o.paid.amount : o.item.amount)}</span>${statusChip(status)}</span>
       </button>

@@ -6,6 +6,14 @@ import { autoLink } from './paylink.js';
 
 const FIXUPS = [
   {
+    id: 'payback-category-2026-12',
+    // A "Payback" withdrawal category, for paying back money you borrowed.
+    run(st) {
+      if (st.categories.some((c) => /pay ?back/i.test(c.name))) return;
+      st.categories.push({ id: 'payback', name: 'Payback' });
+    },
+  },
+  {
     id: 'savings-split-2026-12',
     // Two savings accounts: rename the original, add the second.
     run(st) {

@@ -125,8 +125,8 @@ function startTicker(main, s, byId) {
 // ---------- Monthly earnings goal ----------
 const fmtRange = (w) => {
   const last = D.addDays(w.end, -1);
-  const a = w.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return w.days === 1 ? a : `${a} – ${last.toLocaleDateString(undefined, { day: 'numeric' })}`;
+  const a = D.shortDate(w.start);
+  return w.days === 1 ? a : `${a} – ${D.shortDate(last)}`;
 };
 
 function goalCard(s) {
@@ -276,7 +276,7 @@ function report(s, byId, range, inPeriod) {
         start: d, end: D.addDays(d, 1),
         label: shortSpan ? d.toLocaleDateString(undefined, { weekday: 'short' }) : String(d.getDate()),
         showLabel: shortSpan || (ui.period === 'custom' ? i % step === 0 : d.getDate() === 1 || d.getDate() % 5 === 0),
-        title: d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }),
+        title: D.shortDate(d),
       });
     }
   }
@@ -423,7 +423,7 @@ function entriesCard(byId, inPeriod, range) {
         return `
           <div class="day-group">
             <div class="day-head">
-              <span>${day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+              <span>${D.shortDate(day)}</span>
               <span class="muted">${fmtHours(h)} · ${money(m)}</span>
             </div>
             ${es.map((e) => entryRow(e, byId[e.projectId])).join('')}

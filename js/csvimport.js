@@ -3,6 +3,7 @@
 // uploaded. The file is kept on the device (js/filestore.js) so it can be viewed or rescanned.
 import { openDialog } from './dialog.js';
 import { uid, escapeHtml, money, toast } from './utils.js';
+import { shortDate } from './dates.js';
 import { options } from './ui.js';
 import { parseDate } from './finance.js';
 import { guessCategory, guessSource, storeName, renamedPayee } from './categorize.js';
@@ -335,7 +336,7 @@ export function openCsvImport(store, defaultAccountId) {
   // files: { file, kind, prep, err, accountId, role ('tx' | 'ref'), cols, flip, items, open }
   const st = { files: [], xref: null, unmatched: new Map() };
   const ACCEPT = '.pdf,application/pdf,.csv,text/csv,text/plain,image/*';
-  const dateLabel = (d) => parseDate(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const dateLabel = (d) => shortDate(d);
 
   openDialog({
     title: 'Import from bank file',

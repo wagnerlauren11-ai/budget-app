@@ -7,7 +7,8 @@ import { openDialog } from '../dialog.js';
 import { openFixer } from '../attention.js';
 import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
 import { options } from '../ui.js';
-import { isRefundSource, refundPickerHtml } from '../refunds.js';
+import { shortDate } from '../dates.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
 import { refLabel } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection } from '../categorize.js';
@@ -23,13 +24,17 @@ try {
     for (const k of Object.keys(ui)) if (saved[k] !== undefined) ui[k] = saved[k];
   }
 } catch { /* start fresh */ }
+// After Skip or Looks right, the next transaction's card is scrolled to the top of the screen
+// (the page header stays above; scroll up to see it).
+let scrollNext = false;
+export function takeScrollToCard() { const v = scrollNext; scrollNext = false; return v; }
 const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* storage full or blocked */ } };
 if (typeof window !== 'undefined') window.addEventListener('pagehide', saveUi);
 
 const cats = (s) => s.categories.filter((c) => !c.archived && c.auto !== 'savings');
 const catName = (s, id) => s.categories.find((c) => c.id === id)?.name || 'Other';
 const acctName = (s, id) => s.accounts.find((a) => a.id === id)?.name || '';
-const dateLabel = (k) => parseDate(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const dateLabel = (k) => shortDate(k);
 
 // Swiped out of its store group: just this time (t.ungrouped), or always (state.noGroup).
 const descOf = (t) => t.raw || t.payee || '';
@@ -198,7 +203,8 @@ function singleView(s, all, groups) {
       </div>
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
-        ${categoryList(s, t, picked)}` : `
+        ${categoryList(s, t, picked)}
+        ${isPaybackCategory(s, picked) && !t.splits ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.paybackOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, kind: 'payback' }) : ''}` : `
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}<option value="__new">+ Add new income source…</option></select>
         </label>
@@ -265,7 +271,6 @@ function overviewView(s) {
 const LINK_LABEL = { bills: 'Which bill?', subscriptions: 'Which subscription?', debt: 'Which debt?' };
 const NONE_LABEL = { bills: 'No bills set up yet (Bills › Manage)', subscriptions: 'No subscriptions set up yet (Bills › Manage)', debt: 'No debts set up yet' };
 const ordinalDay = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-const shortDate = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 // attr: data attribute name for the bill select; dueAttr for the due date select (null = none).
 function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
@@ -447,11 +452,13 @@ export function reviewClick(store, btn) {
     case 'skip':
       ui.skipped = [...ui.skipped.filter((x) => x !== id), id];
       ui.viewId = null;
+      scrollNext = true;
       return true;
     case 'looks-right': {
       const t = s.imports.find((x) => x.id === id);
       if (t.type === 'income') {
         const source = ui.picked[id] ?? t.source ?? null;
+        scrollNext = true;
         confirm(store, [id], { source, refundOf: isRefundSource(s, source) ? (ui.refundOf[id] ?? t.refundOf ?? null) || null : null });
         return false;
       }
@@ -462,7 +469,10 @@ export function reviewClick(store, btn) {
         toast(`Choose ${LINK_LABEL[cat].replace('Which ', 'which ').replace('?', '')} this paid`);
         return false;
       }
+      scrollNext = true;
+      const linkTo = ui.refundOf[id];
       confirm(store, [id], t.splits && ui.picked[id] == null ? {} : { category: cat, splits: ui.picked[id] != null ? null : t.splits });
+      store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) x.paybackOf = !x.splits && isPaybackCategory(st, x.category) ? (linkTo ?? x.paybackOf ?? null) || null : null; });
       if (!t.splits || ui.picked[id] != null) {
         store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) applyLink(st, x, cat, L.linkId, L.due); });
       }

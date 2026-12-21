@@ -4,7 +4,7 @@
 //  - "Has this payment been completed?" for bills and subscriptions
 import { openDialog, highlightNext } from './dialog.js';
 import { uid, money, escapeHtml, toast } from './utils.js';
-import { addDays, startOfDay, dayKey } from './dates.js';
+import { addDays, startOfDay, dayKey, shortDate } from './dates.js';
 import { schedule, parseDate } from './finance.js';
 import { openTransactionDialog } from './txdialog.js';
 
@@ -199,13 +199,13 @@ export function reviewDuplicates(store, id) {
   if (!group) return;
   const t0 = group[0];
   const acct = (t) => s.accounts.find((a) => a.id === t.accountId)?.name || 'No account';
-  const added = (t) => (t.createdAt ? new Date(t.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+  const added = (t) => (t.createdAt ? `${shortDate(t.createdAt)} ${new Date(t.createdAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '');
   openDialog({
     title: 'Possible duplicate',
     submitLabel: 'Keep all',
     cancelLabel: 'Decide later',
     body: `
-      <p><strong>${escapeHtml(t0.payee)}</strong> · ${money(t0.amount)} on ${parseDate(t0.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} was entered ${group.length} times.</p>
+      <p><strong>${escapeHtml(t0.payee)}</strong> · ${money(t0.amount)} on ${shortDate(t0.date)} was entered ${group.length} times.</p>
       <div class="dup-list">
         ${group.map((t, i) => `
           <div class="dup-row">

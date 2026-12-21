@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { shortDate } from './dates.js';
 
 export function uid() {
   return crypto.randomUUID
@@ -19,9 +20,8 @@ export function money(amount, currency = store.state.settings.currency) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount || 0);
 }
 
-export function formatDate(value, opts = { month: 'short', day: 'numeric', year: 'numeric' }) {
-  if (!value) return '—';
-  return new Date(value).toLocaleDateString(undefined, opts);
+export function formatDate(value) {
+  return shortDate(value);
 }
 
 export function daysSince(value) {
