@@ -22,10 +22,13 @@ const dateLabel = (k) => parseDate(k).toLocaleDateString(undefined, { month: 'sh
 const descOf = (t) => t.raw || t.payee || '';
 const keptOut = (s, t, k) => t.ungrouped || (s.noGroup || []).some((r) => r.key === k && r.raw === descOf(t));
 
+// Zelle payments are always reviewed one at a time, never in a store group.
+const isZelle = (t) => /zelle/i.test(`${t.raw || ''} ${t.payee || ''} ${t.refDesc || ''}`);
+
 function groupsOf(s) {
   const map = new Map();
   for (const t of toReview(s)) {
-    if (t.type !== 'expense') continue;
+    if (t.type !== 'expense' || isZelle(t)) continue;
     // Only charges with exactly the same bank description are grouped.
     const k = descOf(t).trim().replace(/\s+/g, ' ');
     if (keptOut(s, t, k)) continue;
@@ -641,7 +644,10 @@ function openEdit(store, t) {
         <div class="segmented full" role="radiogroup" aria-label="Withdrawal or deposit">
           ${[['expense', 'Withdrawal (−)'], ['income', 'Deposit (+)']].map(([v, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${v}" ${t.type === v ? 'checked' : ''}><span>${label}</span></label>`).join('')}
         </div>
-      </div>`,
+      </div>
+      <label class="field">Notes
+        <textarea class="note-input" name="note" rows="3" maxlength="1000" placeholder="Optional: anything else about this transaction">${escapeHtml(t.note || '')}</textarea>
+      </label>`,
     onSubmit(form) {
       const el = form.elements;
       const payee = storeName(el.payee.value.trim());
@@ -653,6 +659,7 @@ function openEdit(store, t) {
         const x = st.imports.find((y) => y.id === t.id);
         if (!x) return;
         x.payee = payee;
+        x.note = el.note.value.trim();
         if (Math.abs(x.amount - amount) > 0.005) { x.amount = amount; x.splits = null; }
         setDirection(st, x, type);
       });
