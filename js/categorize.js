@@ -65,7 +65,7 @@ export const isUnsure = (t) => t.guess === 'keyword' || t.guess === 'none';
 
 // An expense's category parts: its split, or the whole amount in its one category.
 export function expenseParts(t) {
-  if (Array.isArray(t.splits) && t.splits.length > 1) return t.splits.map((p) => ({ category: p.category || 'other', amount: Number(p.amount) || 0 }));
+  if (t.type !== 'income' && Array.isArray(t.splits) && t.splits.length > 1) return t.splits.map((p) => ({ category: p.category || 'other', amount: Number(p.amount) || 0 }));
   return [{ category: t.category || 'other', amount: t.amount }];
 }
 

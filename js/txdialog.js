@@ -8,7 +8,7 @@ import { today, balance, ACCOUNT_TYPES, parseDate, coveredDates } from './financ
 import { shortDate } from './dates.js';
 import { openFixer } from './attention.js';
 import { bestDueDate, dueDates } from './paylink.js';
-import { isRefundSource, isPaybackCategory, refundPickerHtml } from './refunds.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome } from './refunds.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -27,7 +27,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
   openDialog({
     title: title || (tx ? 'Edit transaction' : 'Add transaction'),
     submitLabel: tx ? 'Save' : 'Add',
-    extraButtons: tx ? `<button type="button" class="btn danger" data-delete>Delete</button>${tx.type === 'expense' ? '<button type="button" class="btn secondary" data-split>Split</button>' : ''}` : '',
+    extraButtons: tx ? `<button type="button" class="btn danger" data-delete>Delete</button>${tx.type !== 'transfer' ? '<button type="button" class="btn secondary" data-split>Split</button>' : ''}` : '',
     body: `
       <div class="segmented full" role="radiogroup" aria-label="Type">
         ${TYPES.map(([id, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${id}" ${v.type === id ? 'checked' : ''}><span>${label}</span></label>`).join('')}
@@ -57,6 +57,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       </label>
       <div class="field" data-due-row hidden></div>
       ${tx?.splits?.length > 1 ? `<p class="muted small" data-show="expense">Split: ${tx.splits.map((p) => `${escapeHtml(s.categories.find((c) => c.id === p.category)?.name || 'Other')} ${money(p.amount)}`).join(' + ')}. Changing the category or amount here removes the split.</p>` : ''}
+      ${tx && isSplitIncome(tx) ? `<p class="muted small" data-show="income">Split: ${tx.splits.map((p) => `${escapeHtml(s.incomeSources.find((x) => x.id === p.source)?.name || 'Other')} ${money(p.amount)}${p.note ? ` (${escapeHtml(p.note)})` : ''}`).join(' + ')}. Use Split to change the parts. Changing the income source or amount here removes the split.</p>` : ''}
       ${debts.length ? `
       <label class="field" data-show="expense" data-debt>Paying off debt
         <select name="debtId">${options(debts, v.debtId || '', { empty: 'None' })}<option value="__new">+ Add a new debt…</option></select>
@@ -182,7 +183,8 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       });
       el.amount.addEventListener('input', dueHint);
       const syncRefund = () => {
-        form.querySelector('[data-refund-wrap]').hidden = !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
+        const keptSplit = tx && isSplitIncome(tx) && el.source.value === tx.source;
+        form.querySelector('[data-refund-wrap]').hidden = keptSplit || !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
         form.querySelector('[data-payback-wrap]').hidden = !(el.type.value === 'expense' && isPaybackCategory(store.state, el.category.value));
       };
       form.addEventListener('change', syncRefund);
@@ -257,7 +259,11 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         if (!data.accountId || !data.toAccountId) return 'Choose both accounts for a transfer.';
         if (data.accountId === data.toAccountId) return 'Choose two different accounts.';
       }
-      if (tx?.splits && (type !== 'expense' || amount !== tx.amount || data.category !== tx.category)) data.splits = null;
+      if (tx?.splits) {
+        const changed = type !== tx.type || amount !== tx.amount || (type === 'expense' ? data.category !== tx.category : data.source !== tx.source);
+        if (changed) data.splits = null;
+        else if (type === 'income') data.refundOf = null; // a split deposit links refunds part by part
+      }
       if (tx) {
         const oldName = tx.payee; // read before saving: patch updates tx itself
         store.patch('transactions', tx.id, data);

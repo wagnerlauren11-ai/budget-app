@@ -7,6 +7,8 @@
 
 ## Project rules
 - Lists of names (categories, bills, subscriptions, debts, accounts, etc.) are sorted A to Z unless the user has asked for another order (e.g. credit cards by amount used). Lists by date or amount keep that order.
+- Every date shows as month/day/2-digit year, digits only (12/1/26). Month-only labels and weekday names are fine as they are.
+- When the user doesn't say which part of the app they mean, assume the **Review** section, until they say they're switching or name another section.
 - Plain HTML/CSS/JS, no build step. Hosted on GitHub Pages (public repo): never commit personal financial data.
 - Keep `CHECKLIST.md` current: check off finished tasks and move them to **Completed**.
 - **Updates are batched.** Build each requested change right away, but list it under **Next update** at the top of `CHECKLIST.md` instead of publishing it, numbered in the order the requests were discussed (1, 2, 3…), with ✅ once built. When the user says **"send update"**, publish everything on that list as one update: bump the version once, push, open one pull request and **merge it yourself** (the user approved this), then move the items to **Completed**.

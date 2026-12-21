@@ -32,7 +32,7 @@ export const DEFAULT_CATEGORIES = [
   transactions:  { id, date: 'YYYY-MM-DD', type: 'expense'|'income'|'transfer', amount,
                    accountId, toAccountId, category, source, payee, note,
                    recurringId, dueDate, dueDates (extra due dates one payment covers), debtId, goalId, auto,
-                   imported, fileId, raw, guess, splits: [{ category, amount }] }
+                   imported, fileId, raw, guess, splits: [{ category, amount }] (deposits: [{ source, amount, note, refundOf }]) }
   imports:       same shape as transactions: imported from a bank file and waiting in Review.
                  review (true = still to check). They don't count anywhere until "Upload all"
                  moves them into transactions.

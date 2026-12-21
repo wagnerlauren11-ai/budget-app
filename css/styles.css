@@ -719,6 +719,8 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .split-total { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; }
 .split-rows { display: flex; flex-direction: column; gap: 8px; }
 .split-row { display: grid; grid-template-columns: 1fr 110px; gap: 8px; }
+.split-part { display: flex; flex-direction: column; gap: 6px; }
+.split-part + .split-part { border-top: 1px solid var(--border); padding-top: 8px; }
 .text-ok { color: var(--ok); }
 .text-warn { color: var(--warn); }
 .rule-row { display: flex; align-items: center; gap: 8px; }

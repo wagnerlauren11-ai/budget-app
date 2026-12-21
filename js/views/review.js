@@ -8,7 +8,7 @@ import { openFixer } from '../attention.js';
 import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
 import { options } from '../ui.js';
 import { shortDate } from '../dates.js';
-import { isRefundSource, isPaybackCategory, refundPickerHtml } from '../refunds.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
 import { refLabel, cleanPayee } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee } from '../categorize.js';
@@ -34,6 +34,8 @@ if (typeof window !== 'undefined') window.addEventListener('pagehide', saveUi);
 const cats = (s) => s.categories.filter((c) => !c.archived && c.auto !== 'savings');
 const catName = (s, id) => s.categories.find((c) => c.id === id)?.name || 'Other';
 const acctName = (s, id) => s.accounts.find((a) => a.id === id)?.name || '';
+const sourceName = (s, id) => s.incomeSources.find((x) => x.id === id)?.name || 'Other';
+const splitLabel = (s, t) => `Split: ${t.splits.map((p) => `${escapeHtml(t.type === 'income' ? sourceName(s, p.source) : catName(s, p.category))} ${money(p.amount)}${p.note ? ` (${escapeHtml(p.note)})` : ''}`).join(' + ')}`;
 const dateLabel = (k) => shortDate(k);
 
 // Swiped out of its store group: just this time (t.ungrouped), or always (state.noGroup).
@@ -198,20 +200,20 @@ function singleView(s, all, groups) {
         ${rawLine(t)}
         ${isUnsure(t) && t.type === 'expense' && !linkLabel(s, t) ? `<span class="chip warn">Check this${t.guess === 'none' ? ': no match found' : ': best guess'}</span>` : ''}
         ${linkLabel(s, t) && isUnsure(t) ? `<span class="chip warn">Check this: ${linkLabel(s, t)}</span>` : ''}
-        ${t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>` : ''}
+        ${t.splits ? `<span class="chip neutral">${splitLabel(s, t)}</span>` : ''}
         ${t.review ? '' : '<span class="chip neutral">Already checked</span>'}
       </div>
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
         ${categoryList(s, t, picked)}
-        ${isPaybackCategory(s, picked) && !t.splits ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.paybackOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, kind: 'payback' }) : ''}` : `
+        ${isPaybackCategory(s, picked) && !t.splits ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.paybackOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, kind: 'payback' }) : ''}` : isSplitIncome(t) ? '' : `
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}<option value="__new">+ Add new income source…</option></select>
         </label>
         ${isRefundSource(s, picked) ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.refundOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id }) : ''}`}
       <div class="review-buttons">
         <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
-        ${t.type === 'expense' ? `<button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : ''}
+        <button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>
         <button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
       </div>
@@ -251,9 +253,9 @@ function overviewView(s) {
             </div>
             <div class="ov-actions">
               ${t.type === 'expense'
-                ? (t.splits ? `<span class="chip neutral">Split: ${t.splits.map((p) => `${escapeHtml(catName(s, p.category))} ${money(p.amount)}`).join(' + ')}</span>`
+                ? (t.splits ? `<span class="chip neutral">${splitLabel(s, t)}</span>`
                   : `<select data-ov-cat="${t.id}" aria-label="Category for ${escapeHtml(t.payee)}">${options(cats(s), t.category || 'other')}</select>`)
-                : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}<option value="__new">+ Add new income source…</option></select>`}
+                : isSplitIncome(t) ? `<span class="chip neutral">${splitLabel(s, t)}</span><button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}<option value="__new">+ Add new income source…</option></select>`}
               <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
             </div>
             ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDates?.length ? t.dueDates : t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
@@ -462,6 +464,7 @@ export function reviewClick(store, btn) {
     case 'looks-right': {
       const t = s.imports.find((x) => x.id === id);
       if (t.type === 'income') {
+        if (isSplitIncome(t)) { scrollNext = true; confirm(store, [id], {}); return false; }
         const source = ui.picked[id] ?? t.source ?? null;
         scrollNext = true;
         confirm(store, [id], { source, refundOf: isRefundSource(s, source) ? (ui.refundOf[id] ?? t.refundOf ?? null) || null : null });
@@ -751,6 +754,7 @@ function openEdit(store, t) {
 
 // ---------- Split a charge ----------
 export function openSplit(store, t, { onSaved, collection = 'transactions' } = {}) {
+  if (t.type === 'income') { openIncomeSplit(store, t, { onSaved, collection }); return; }
   const s = store.state;
   const parts = t.splits?.length > 1 ? t.splits.map((p) => ({ ...p })) : [{ category: t.category || 'other', amount: t.amount }, { category: '', amount: '' }];
   const row = (p, i) => `
@@ -803,6 +807,85 @@ export function openSplit(store, t, { onSaved, collection = 'transactions' } = {
       if (Math.abs(sum - t.amount) > 0.005) return `The parts add up to ${money(sum)}, but the charge is ${money(t.amount)}.`;
       const biggest = [...parts2].sort((a, b) => b.amount - a.amount)[0];
       store.patch(collection, t.id, { splits: parts2, category: biggest.category, review: false });
+      toast('Split saved');
+      onSaved?.();
+      return undefined;
+    },
+  });
+}
+
+function openIncomeSplit(store, t, { onSaved, collection }) {
+  const s = store.state;
+  const blank = { source: '', amount: '', note: '', refundOf: '' };
+  const parts = isSplitIncome(t) ? t.splits.map((p) => ({ ...p })) : [{ source: t.source || '', amount: t.amount, note: '', refundOf: t.refundOf || '' }, { ...blank }];
+  const sourceOpts = (sel) => options(store.state.incomeSources, sel, { empty: 'Income source…' });
+  const row = (p, i) => `
+    <div class="split-part">
+      <div class="split-row">
+        <select name="src${i}" aria-label="Income source ${i + 1}">${sourceOpts(p.source)}</select>
+        <input name="amt${i}" data-amt type="number" inputmode="decimal" min="0" step="0.01" value="${p.amount}" placeholder="0.00" aria-label="Amount ${i + 1}">
+      </div>
+      <input name="note${i}" data-note maxlength="120" autocomplete="off" value="${escapeHtml(p.note || '')}" placeholder="Note (optional)" aria-label="Note ${i + 1}">
+      <div data-part-refund ${isRefundSource(s, p.source) ? '' : 'hidden'}>${refundPickerHtml(s, { selectedId: p.refundOf || '', excludeId: t.id })}</div>
+    </div>`;
+  const read = (form) => [...form.querySelectorAll('.split-part')].map((r) => {
+    const source = r.querySelector('select').value;
+    return {
+      source,
+      amount: round2(Number(r.querySelector('[data-amt]').value) || 0),
+      note: r.querySelector('[data-note]').value.trim(),
+      refundOf: isRefundSource(store.state, source) ? r.querySelector('input[name=refundOf]').value || null : null,
+    };
+  });
+  openDialog({
+    title: `Split ${t.payee || 'this deposit'}`,
+    submitLabel: 'Save split',
+    extraButtons: isSplitIncome(t) ? '<button type="button" class="btn danger" data-unsplit>Remove split</button>' : '',
+    body: `
+      <div class="split-total"><span class="muted small">Total</span><strong>${money(t.amount)}</strong></div>
+      <div class="split-rows">${parts.map(row).join('')}</div>
+      <button type="button" class="btn-link" data-add-part>+ Add another part</button>
+      <p class="small" data-left></p>`,
+    onOpen(form, close) {
+      const rows = form.querySelector('.split-rows');
+      const left = form.querySelector('[data-left]');
+      const rest = () => round2(t.amount - read(form).reduce((a, p) => a + p.amount, 0));
+      const update = () => {
+        const r = rest();
+        left.textContent = r === 0 ? 'Adds up to the total.' : r > 0 ? `${money(r)} left to assign` : `${money(-r)} over the total`;
+        left.className = `small ${r === 0 ? 'text-ok' : 'text-warn'}`;
+      };
+      // Fill the last empty box with whatever is left, to save typing.
+      rows.addEventListener('focusin', (e) => {
+        const input = e.target.closest('[data-amt]');
+        if (!input || input.value !== '') return;
+        const r = rest();
+        if (r > 0) { input.value = r; update(); input.select?.(); }
+      });
+      form.addEventListener('input', update);
+      form.addEventListener('change', (e) => {
+        const select = e.target.closest('.split-row select');
+        if (select) select.closest('.split-part').querySelector('[data-part-refund]').hidden = !isRefundSource(store.state, select.value);
+        update();
+      });
+      form.querySelector('[data-add-part]').addEventListener('click', () => {
+        rows.insertAdjacentHTML('beforeend', row(blank, rows.children.length));
+      });
+      form.querySelector('[data-unsplit]')?.addEventListener('click', () => {
+        store.patch(collection, t.id, { splits: null });
+        toast('Split removed');
+        close();
+      });
+      update();
+    },
+    onSubmit(form) {
+      const list = read(form).filter((p) => p.amount > 0);
+      if (list.length < 2) return 'Enter at least two parts.';
+      if (list.some((p) => !p.source)) return 'Choose an income source for each part.';
+      const sum = round2(list.reduce((a, p) => a + p.amount, 0));
+      if (Math.abs(sum - t.amount) > 0.005) return `The parts add up to ${money(sum)}, but the deposit is ${money(t.amount)}.`;
+      const biggest = [...list].sort((a, b) => b.amount - a.amount)[0];
+      store.patch(collection, t.id, { splits: list, source: biggest.source, refundOf: null, review: false });
       toast('Split saved');
       onSaved?.();
       return undefined;
