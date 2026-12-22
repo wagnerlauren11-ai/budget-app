@@ -2,10 +2,11 @@
 // Picking Bills, Subscriptions or Debt payments in Review shows a list of your bills,
 // subscriptions or debts; the payment then counts for that bill's due date (no "Has this
 // payment been completed?" question) or pays down that debt, once the imports are uploaded.
-import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor } from './finance.js';
+import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor, isRunning, runningMonths, monthLabel } from './finance.js';
 import { planCandidates } from './plans.js';
 import { dayKey } from './dates.js';
 import { storeKey } from './categorize.js';
+import { money } from './utils.js';
 
 export const LINK_KINDS = { bills: 'bill', subscriptions: 'subscription', debt: 'debt' };
 export const linkable = (cat) => Object.hasOwn(LINK_KINDS, cat);
@@ -33,10 +34,28 @@ function paidToward(s, itemId, key, skipId) {
     .reduce((a, x) => a + shareFor(x, key), 0));
 }
 
+// Rent: what's left this month, this payment, and what will be left after it.
+export function runningSummary(s, itemId, amount, skipId) {
+  const item = s.recurring.find((r) => r.id === itemId);
+  const total = Number(item?.amount) || 0;
+  if (!isRunning(item)) return '';
+  if (!total) return '<p class="muted small">Enter the monthly total under Bills › Manage to see what\'s left.</p>';
+  const others = [...s.transactions, ...(s.imports || []).filter((x) => !x.review)].filter((x) => x.id !== skipId);
+  const r = runningMonths(item, others);
+  const pay = Number(amount) || 0;
+  const extra = round2(pay - r.left);
+  return `<div class="running">
+    <div><span>Left for ${monthLabel(r.open)}</span><strong>${money(r.left)} of ${money(total)}</strong></div>
+    <div><span>This payment</span><strong>${money(pay)}</strong></div>
+    <div><span>Left after this</span><strong>${money(Math.max(0, -extra))}</strong></div>
+    ${extra > 0.005 ? `<p class="muted small">The extra ${money(extra)} counts toward ${monthLabel(r.after)}.</p>` : ''}
+  </div>`;
+}
+
 // Due dates of a bill or subscription around the payment, with paid status.
 export function dueDates(s, itemId, t) {
   const item = s.recurring.find((r) => r.id === itemId);
-  if (!item) return [];
+  if (!item || isRunning(item)) return []; // rent has a running total instead of dates to pick
   const when = parseDate(t.date);
   const mk = monthKey(when);
   let dates = occurrences(item, monthRange(mk));

@@ -220,7 +220,7 @@ export function renderSettings(main, store) {
         if (pw !== form.elements.pw2.value) return 'The two passwords do not match.';
         const stamp = new Date().toISOString().slice(0, 10);
         encryptBackup(store.exportJSON(), pw).then((out) => {
-          store.update((st) => { st.settings.lastBackupAt = new Date().toISOString(); });
+          store.update((st) => { st.settings.lastBackupAt = new Date().toISOString(); }, { silent: true });
           download(`budget-backup-${stamp}.locked.json`, out);
           toast('Locked backup downloaded');
         }, () => toast('Could not make the backup.'));
@@ -330,3 +330,4 @@ function ruleDialog(store, rule) {
 
 // Lets other pages add an income source on the spot (Review, Add transaction).
 registerFixer('source', sourceDialog);
+registerFixer('rule', ruleDialog);

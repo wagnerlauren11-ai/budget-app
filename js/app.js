@@ -12,6 +12,7 @@ import { runAutopay } from './autopay.js';
 import { checkReminders } from './reminders.js';
 import { runFixups } from './fixups.js';
 import { applyScheme } from './schemes.js';
+import { openLastAction } from './lastaction.js';
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -76,6 +77,13 @@ function render() {
     lastPath = key;
   }
 }
+
+// "Review last action" sits at the bottom of every screen, even after a page redraws part of itself.
+const lastBar = document.createElement('div');
+lastBar.className = 'last-action-bar';
+lastBar.innerHTML = '<button type="button" class="btn secondary">Review last action</button>';
+lastBar.firstChild.addEventListener('click', () => openLastAction(store));
+new MutationObserver(() => { if (main.lastElementChild !== lastBar) main.appendChild(lastBar); }).observe(main, { childList: true });
 
 // Quick add: record an expense from any screen.
 const fab = document.createElement('button');

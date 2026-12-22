@@ -57,26 +57,32 @@ const label = (t) => {
   return `${m}/${d}/${String(y).slice(2)}`;
 };
 
-export function refundCandidates(s, excludeId, kind = 'refund') {
+const sameAmount = (a, b) => Number(a) > 0 && Math.abs(Number(a) - Number(b)) < 0.005;
+
+// Newest first, with any of the same amount as the money coming back (or going back) at the top.
+export function refundCandidates(s, excludeId, kind = 'refund', amount = 0) {
   return [...(s.transactions || []), ...(s.imports || [])]
     .filter((t) => t.id !== excludeId && (kind === 'payback' ? isBorrowed(s, t) : t.type === 'expense'))
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .sort((a, b) => sameAmount(amount, b.amount) - sameAmount(amount, a.amount) || String(b.date).localeCompare(String(a.date)))
     .slice(0, 400);
 }
 
 // mode "local": a form picks it into a hidden input. Otherwise each row fires data-action="pick-refund".
-export function refundPickerHtml(s, { selectedId = '', excludeId = '', mode = 'local', ownerId = '', kind = 'refund' } = {}) {
+export function refundPickerHtml(s, { selectedId = '', excludeId = '', mode = 'local', ownerId = '', kind = 'refund', amount = 0 } = {}) {
   const pay = kind === 'payback';
   const chosen = selectedId && [...(s.transactions || []), ...(s.imports || [])].find((t) => t.id === selectedId);
   const summary = chosen
     ? `<div class="refund-chosen"><span><strong>${esc(chosen.payee || 'Withdrawal')}</strong><span class="muted small block">${label(chosen)} · ${fmt(chosen.amount)}${pay ? ` · ${fmt(paidBackOn(s, chosen.id))} paid back so far` : ''}</span></span><button type="button" class="btn-link small" data-refund-change ${mode === 'local' ? '' : `data-action="change-refund" data-id="${esc(ownerId)}"`}>Change</button></div>`
     : '';
-  const rows = refundCandidates(s, excludeId, kind).map((t) => {
+  const list = refundCandidates(s, excludeId, kind, amount);
+  // Each row remembers its place by date, so the order can follow the amount as you type it.
+  const byDate = [...list].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rows = list.map((t) => {
     const already = pay ? paidBackOn(s, t.id) : refundedOn(s, t.id);
     const attrs = mode === 'local' ? `data-refund-pick="${t.id}"` : `data-refund-pick="${t.id}" data-action="pick-refund" data-id="${esc(ownerId)}" data-expense="${t.id}"`;
-    return `<button type="button" class="refund-row" ${attrs} data-hay="${esc(haystack(t))}">
+    return `<button type="button" class="refund-row" ${attrs} data-hay="${esc(haystack(t))}" data-amount="${Number(t.amount) || 0}" data-order="${byDate.indexOf(t)}">
       <span><strong>${esc(t.payee || 'Withdrawal')}</strong><span class="muted small block">${label(t)}${already ? ` · ${fmt(already)} ${pay ? 'paid back' : 'refunded'} so far` : ''}</span></span>
-      <span class="amt">${pay ? '+' : '&minus;'}${fmt(t.amount)}</span></button>`;
+      <span class="amt">${pay ? '+' : '&minus;'}${fmt(t.amount)}<span class="chip ok same-chip" ${sameAmount(amount, t.amount) ? '' : 'hidden'}>Same amount</span></span></button>`;
   }).join('');
   return `
     <div class="refund-picker" data-refund-picker data-mode="${mode}">
@@ -91,6 +97,18 @@ export function refundPickerHtml(s, { selectedId = '', excludeId = '', mode = 'l
       </div>
       ${chosen ? '' : `<p class="small text-warn">Not linked yet: ${pay ? 'until you choose one, this payment isn\'t tracked against any borrowed money.' : 'until you choose one, this money is left out of income and doesn\'t reduce any purchase.'}</p>`}
     </div>`;
+}
+
+// Re-order a picker when the amount changes (typing an amount, or a split part).
+export function suggestSameAmount(root, amount) {
+  const list = root?.querySelector('.refund-list');
+  if (!list) return;
+  const rows = [...list.querySelectorAll('.refund-row')];
+  const same = (r) => sameAmount(amount, r.dataset.amount);
+  rows.sort((a, b) => same(b) - same(a) || a.dataset.order - b.dataset.order).forEach((r) => {
+    r.querySelector('.same-chip').hidden = !same(r);
+    list.appendChild(r);
+  });
 }
 
 // One set of listeners for every picker (forms and Review).

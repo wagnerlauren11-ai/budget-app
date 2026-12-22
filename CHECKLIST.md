@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.31
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.32
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,18 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.32 (pull request merged)
+- [x] **Review last action** button at the bottom of every screen: shows your last saved change, lets you edit what it touched, and has **Undo entire action** (one step back)
+- [x] Fixed: on Review, ticking a **due date** under Rent (or another bill) no longer closes the list
+- [x] Review never asks to **always file** anything with "amazon" in its name (no pop-up, and no tick box in Edit)
+- [x] Review: the **back arrow** shows what you last reviewed, newest first; **Skip** sends a charge to the back of the line
+- [x] Review one at a time: charges left over from store groups come first, then everything in suggested-category order
+- [x] Deposits get a **Pre-selected** income source, based on what you chose before for the same name
+- [x] **Refunds / payback** (and Payback withdrawals) list transactions of the **same amount** first, marked "Same amount"
+- [x] Review never asks to **always file** rent (by name, or a payment linked to your Rent bill)
+- [x] Review one at a time: no pop-up after **Looks right**; an **Always file…** tick box sits under the button instead
+- [x] **Rent** is one total a month, due by month end, paid in pieces: picking Rent shows what's left, this payment and what's left after; payments fill the oldest unpaid month first
+- [x] Version 3.32
 - [x] Publish version 3.31 (pull request merged)
 - [x] Backup password boxes no longer let the phone auto-capitalize or auto-correct what you type while **Show password** is ticked
 - [x] **Split a deposit** between income sources (Review's **Split** button, Check and upload, and Money › Activity). Each part has a source, amount and optional note; a Refunds / payback part picks the purchase it refunds, and a Borrowed funds part can be paid back

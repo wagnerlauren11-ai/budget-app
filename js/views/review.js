@@ -5,15 +5,15 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { openFixer } from '../attention.js';
-import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment } from '../paylink.js';
+import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment, runningSummary } from '../paylink.js';
 import { options } from '../ui.js';
 import { shortDate } from '../dates.js';
-import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome } from '../refunds.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome, suggestSameAmount } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
 import { refLabel, cleanPayee } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {} };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {} };
 
 // Where you are in Review (stores or one at a time, skipped charges, the category you picked but haven't
 // confirmed yet) is kept on this device, so closing and reopening the app puts you back where you were.
@@ -70,6 +70,48 @@ function groupsOf(s) {
     };
   }).sort((a, b) => b.list.length - a.list.length || b.total - a.total);
 }
+
+// ---------- One at a time: the order ----------
+// A deposit's suggested source: the one you chose last time for the same name or bank description.
+function suggestedSource(s, t) {
+  const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const rank = (x) => ui.history.indexOf(x.id);
+  const chosen = [...s.transactions, ...s.imports.filter((x) => !x.review).sort((a, b) => rank(a) - rank(b))]
+    .filter((x) => x.id !== t.id && x.type === 'income' && x.source && !x.splits && !x.review);
+  const match = chosen.reverse().find((x) => same(x.payee, t.payee) || same(x.raw, t.raw));
+  return match?.source || t.source || null;
+}
+
+// Still to review: first the charges left over from store groups, then everything else, each set in
+// suggested-category order (A to Z; withdrawals, then deposits; no suggestion last). Skipped go to the back.
+function queueOf(s, all) {
+  const desc = (t) => descOf(t).trim().replace(/\s+/g, ' ');
+  const count = {};
+  for (const t of s.imports) if (t.type === 'expense' && !isZelle(t)) count[desc(t)] = (count[desc(t)] || 0) + 1;
+  const fromGroup = (t) => t.ungrouped || (t.type === 'expense' && !isZelle(t) && count[desc(t)] > 1);
+  const key = (t) => {
+    const income = t.type === 'income';
+    const source = income ? suggestedSource(s, t) : null;
+    const none = income ? !source : t.guess === 'none';
+    return [fromGroup(t) ? 0 : 1, none ? 2 : income ? 1 : 0, none ? '' : income ? sourceName(s, source) : catName(s, t.category)];
+  };
+  const keys = new Map(all.map((t) => [t.id, key(t)]));
+  const order = (a, b) => {
+    const [g1, k1, n1] = keys.get(a.id);
+    const [g2, k2, n2] = keys.get(b.id);
+    return g1 - g2 || k1 - k2 || n1.localeCompare(n2) || desc(a).localeCompare(desc(b)) || b.date.localeCompare(a.date);
+  };
+  const skipped = ui.skipped.map((id) => all.find((t) => t.id === id)).filter(Boolean);
+  return [...all.filter((t) => !ui.skipped.includes(t.id)).sort(order), ...skipped];
+}
+
+// Checked ones, oldest first, in the order you reviewed them: what the back arrow walks through.
+function reviewedOf(s) {
+  const done = s.imports.filter((t) => !t.review);
+  const rank = (t) => ui.history.indexOf(t.id);
+  return done.sort((a, b) => rank(a) - rank(b));
+}
+const remember = (ids) => { ui.history = [...ui.history.filter((x) => !ids.includes(x)), ...ids]; };
 
 export function reviewCount(s) { return s.imports.length; }
 
@@ -177,15 +219,17 @@ function currentLink(t, cat) {
 }
 
 function singleView(s, all, groups) {
-  const order = [...all.filter((t) => !ui.skipped.includes(t.id)), ...all.filter((t) => ui.skipped.includes(t.id))];
-  // The arrows at the bottom can show any imported transaction, including ones already checked.
+  const order = queueOf(s, all);
+  // The arrows walk one line: what you've reviewed (in that order), then what's still to review.
+  const line = [...reviewedOf(s), ...order];
   const t = (ui.viewId && s.imports.find((x) => x.id === ui.viewId)) || order[0];
-  const at = s.imports.findIndex((x) => x.id === t.id);
-  const prev = at > 0 ? s.imports[at - 1] : null;
-  const next = at < s.imports.length - 1 ? s.imports[at + 1] : null;
+  const at = line.findIndex((x) => x.id === t.id);
+  const prev = at > 0 ? line[at - 1] : null;
+  const next = at < line.length - 1 ? line[at + 1] : null;
   const done = s.imports.filter((x) => !x.review).length;
   const total = done + all.length;
-  const picked = ui.picked[t.id] ?? (t.type === 'expense' ? t.category : t.source);
+  const suggested = t.type === 'income' && t.review ? suggestedSource(s, t) : t.source;
+  const picked = ui.picked[t.id] ?? (t.type === 'expense' ? t.category : suggested);
   return `
     <section class="card review-card">
       <div class="review-progress">
@@ -206,20 +250,23 @@ function singleView(s, all, groups) {
       ${t.type === 'expense' ? `
         <div class="muted small" style="margin-bottom:6px">Category</div>
         ${categoryList(s, t, picked)}
-        ${isPaybackCategory(s, picked) && !t.splits ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.paybackOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, kind: 'payback' }) : ''}` : isSplitIncome(t) ? '' : `
+        ${isPaybackCategory(s, picked) && !t.splits ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.paybackOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, kind: 'payback', amount: t.amount }) : ''}` : isSplitIncome(t) ? '' : `
+        ${t.review && suggested ? `<div class="cat-suggest"><span class="muted small">Pre-selected</span>
+          <button type="button" class="cat-pill${picked === suggested ? ' active' : ''}" data-action="pick-suggested" data-id="${t.id}">${escapeHtml(sourceName(s, suggested))}</button></div>` : ''}
         <label class="field">Income source
           <select data-pick-src="${t.id}"><option value="">Choose…</option>${options(s.incomeSources, picked)}<option value="__new">+ Add new income source…</option></select>
         </label>
-        ${isRefundSource(s, picked) ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.refundOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id }) : ''}`}
+        ${isRefundSource(s, picked) ? refundPickerHtml(s, { selectedId: ui.refundOf[t.id] ?? t.refundOf ?? '', excludeId: t.id, mode: 'review', ownerId: t.id, amount: t.amount }) : ''}`}
       <div class="review-buttons">
         <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
         <button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>
         <button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
       </div>
+      ${alwaysBox(s, t, picked)}
       <div class="review-nav">
         <button type="button" class="btn secondary" data-action="nav-to" data-id="${prev ? prev.id : ''}" aria-label="Previous transaction" ${prev ? '' : 'disabled'}>&#8592;</button>
-        <span class="muted small">${at + 1} of ${s.imports.length}</span>
+        <span class="muted small">${at + 1} of ${line.length}</span>
         <button type="button" class="btn secondary" data-action="nav-to" data-id="${next ? next.id : ''}" aria-label="Next transaction" ${next ? '' : 'disabled'}>&#8594;</button>
       </div>
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
@@ -281,6 +328,7 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
   const dates = item && dueAttr ? dueDates(s, linkId, t) : [];
   const chosen = dueSet(due, item ? bestDueDate(s, linkId, t) : null);
   return `
+    ${item ? runningSummary(s, linkId, t.amount, t.id) : ''}
     <label class="field link-field">${LINK_LABEL[cat]}
       <select ${attr} data-link-cat="${cat}" data-tx="${t.id}"><option value="">${opts.length ? 'Choose…' : NONE_LABEL[cat].replace(/ \(.*\)$/, '')}</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}<option value="__new">+ Add a new ${LINK_KINDS[cat]}…</option></select>
     </label>
@@ -310,7 +358,7 @@ function dueChecks(s, t, item, dates, chosen, attr) {
 function dueBlock(s, t, linkId, due, dueAttr) {
   const item = s.recurring.find((r) => r.id === linkId);
   const dates = item ? dueDates(s, linkId, t) : [];
-  if (!dates.length) return '';
+  if (!dates.length) return runningSummary(s, linkId, t.amount, t.id);
   return dueChecks(s, t, item, dates, dueSet(due, bestDueDate(s, linkId, t)), dueAttr);
 }
 
@@ -391,22 +439,25 @@ export function reviewClick(store, btn) {
     case 'confirm-group': {
       const g = groupsOf(s).find((x) => x.key === btn.dataset.key);
       const cat = btn.closest('.group-row').querySelector('select').value;
-      store.update((st) => confirmGroup(st, g, cat, groupLinkId(g)));
+      const linkId = groupLinkId(g);
+      remember([...g.list].sort((a, b) => a.date.localeCompare(b.date)).map((t) => t.id));
+      store.update((st) => confirmGroup(st, g, cat, linkId));
       for (const t of g.list) delete ui.picked[t.id];
       delete ui.picked[g.key];
       delete ui.groupLink[g.key];
-      if (cat !== g.suggested || g.unsure) askRule(store, g.name, cat);
+      if (cat !== g.suggested || g.unsure) askRule(store, g.name, cat, undefined, { raw: g.key, bill: billName(s, linkId) });
       return false;
     }
     case 'confirm-all-groups': {
       const groups = groupsOf(s);
       const changed = [];
+      for (const g of groups) remember([...g.list].sort((a, b) => a.date.localeCompare(b.date)).map((t) => t.id));
       store.update((st) => {
         for (const g of groups) {
           const sel = document.querySelector(`[data-group-cat="${CSS.escape(g.key)}"]`);
           const cat = sel?.value || g.suggested;
           confirmGroup(st, g, cat, ui.picked[g.key] === cat || g.suggested === cat ? groupLinkId(g) : '');
-          if (cat !== g.suggested || g.unsure) changed.push([g.name, cat]);
+          if (cat !== g.suggested || g.unsure) changed.push([g.name, cat, g.key, billName(st, groupLinkId(g))]);
         }
       });
       toast(`Confirmed ${groups.reduce((a, g) => a + g.list.length, 0)} transactions`);
@@ -425,7 +476,7 @@ export function reviewClick(store, btn) {
     }
     case 'review-one': {
       ui.phase = 'single';
-      ui.skipped = toReview(s).filter((t) => t.id !== id).map((t) => t.id);
+      ui.viewId = id;
       return true;
     }
     case 'pick-cat':
@@ -465,28 +516,30 @@ export function reviewClick(store, btn) {
       const t = s.imports.find((x) => x.id === id);
       if (t.type === 'income') {
         if (isSplitIncome(t)) { scrollNext = true; confirm(store, [id], {}); return false; }
-        const source = ui.picked[id] ?? t.source ?? null;
+        const source = ui.picked[id] ?? (t.review ? suggestedSource(s, t) : t.source);
         scrollNext = true;
         confirm(store, [id], { source, refundOf: isRefundSource(s, source) ? (ui.refundOf[id] ?? t.refundOf ?? null) || null : null });
         return false;
       }
       const cat = ui.picked[id] ?? t.category;
-      const changed = cat !== t.category || isUnsure(t);
       const L = currentLink(t, cat);
       if (linkable(cat) && !t.splits && !L.linkId && linkOptions(s, cat, t).length) {
         toast(`Choose ${LINK_LABEL[cat].replace('Which ', 'which ').replace('?', '')} this paid`);
         return false;
       }
+      // The tick box under the button, read before confirming clears it.
+      const offer = ui.always[id] && !t.splits ? ruleOffer(s, t.payee, cat, { raw: t.raw, name: renamedFrom(s, t) ? t.payee : '', bill: billName(s, L.linkId) }) : null;
+      const fixPast = !!ui.alwaysPast[id];
       scrollNext = true;
       const linkTo = ui.refundOf[id];
-      confirm(store, [id], t.splits && ui.picked[id] == null ? {} : { category: cat, splits: ui.picked[id] != null ? null : t.splits });
+      const repicked = ui.picked[id] != null;
+      confirm(store, [id], t.splits && !repicked ? {} : { category: cat, splits: repicked ? null : t.splits });
       store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) x.paybackOf = !x.splits && isPaybackCategory(st, x.category) ? (linkTo ?? x.paybackOf ?? null) || null : null; });
-      if (!t.splits || ui.picked[id] != null) {
+      if (!t.splits || repicked) {
         store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) applyLink(st, x, cat, L.linkId, L.due); });
       }
       delete ui.link[id];
-      if (t.type === 'expense' && !t.splits && (changed || renamedFrom(s, t))) askRule(store, t.payee, cat, undefined, { raw: t.raw, name: renamedFrom(s, t) ? t.payee : '' });
-      else if (changed && !t.splits) askRule(store, t.payee, cat);
+      if (offer) saveRule(store, offer, fixPast);
       return false;
     }
     case 'edit-review': {
@@ -495,6 +548,7 @@ export function reviewClick(store, btn) {
     }
     case 'upload-all': {
       const n = s.imports.length;
+      Object.assign(ui, { history: [], skipped: [], viewId: null });
       store.update((st) => {
         for (const t of st.imports) st.transactions.push(finalizeLinked(t));
         st.imports = [];
@@ -504,6 +558,7 @@ export function reviewClick(store, btn) {
       return false;
     }
     case 'review-again': {
+      Object.assign(ui, { history: [], skipped: [], viewId: null });
       store.update((st) => { for (const t of st.imports) t.review = true; });
       ui.phase = null;
       return false;
@@ -518,10 +573,14 @@ export function reviewClick(store, btn) {
 }
 
 export function reviewChange(store, el) {
+  if (el.dataset.always) { ui.always[el.dataset.always] = el.checked; return true; }
+  if (el.dataset.alwaysPast) { ui.alwaysPast[el.dataset.alwaysPast] = el.checked; return true; }
   if (el.dataset.link) { ui.link[el.dataset.link] = { linkId: el.value, due: null }; return true; }
   if (el.dataset.due) {
     const ticked = [...el.closest('[data-due-list]').querySelectorAll('input:checked')].map((i) => i.value).sort();
-    ui.link[el.dataset.due] = { ...(ui.link[el.dataset.due] || {}), due: ticked.length ? ticked : [el.value] };
+    // Keep the bill that's selected (it may only be pre-selected), or its date list would close.
+    const t = store.state.imports.find((x) => x.id === el.dataset.due);
+    if (t) ui.link[t.id] = { ...currentLink(t, ui.picked[t.id] ?? t.category), due: ticked.length ? ticked : [el.value] };
     return true;
   }
   // "+ Add a new bill / subscription / debt…" in a dropdown: open its form, then pick what was added.
@@ -589,22 +648,37 @@ export function reviewChange(store, el) {
 }
 
 function confirm(store, ids, patch) {
+  // Update where you are first: saving redraws the screen right away.
+  for (const id of ids) { delete ui.picked[id]; delete ui.refundOf[id]; delete ui.always[id]; delete ui.alwaysPast[id]; }
+  ui.skipped = ui.skipped.filter((x) => !ids.includes(x));
+  remember(ids);
+  ui.viewId = null;
   store.update((st) => {
     for (const id of ids) {
       const t = st.imports.find((x) => x.id === id);
       if (t) Object.assign(t, patch, { review: false });
     }
   });
-  for (const id of ids) { delete ui.picked[id]; delete ui.refundOf[id]; }
-  ui.skipped = ui.skipped.filter((x) => !ids.includes(x));
-  ui.viewId = null;
+}
+
+// Open one imported transaction on the one-at-a-time card (used by "Review last action").
+export function showInReview(id) {
+  Object.assign(ui, { phase: 'single', viewId: id });
+  saveUi();
+  scrollNext = true;
+  if (location.hash === '#/money/review') window.dispatchEvent(new Event('hashchange'));
+  else location.hash = '#/money/review';
 }
 
 // ---------- "Always file this here?" ----------
+// Never offered as an "always file under" rule: Amazon (it sells everything) and rent. "rent" must be its
+// own word, so "Parent" or "Current" don't count. A payment linked to your Rent bill counts too.
+const neverAlways = (...texts) => /amazon|\brent\b/i.test(texts.filter(Boolean).join(' '));
+const billName = (s, id) => s.recurring.find((r) => r.id === id)?.name || '';
 function askRules(store, list) {
   if (!list.length) return;
-  const [[name, cat], ...rest] = list;
-  askRule(store, name, cat, () => askRules(store, rest));
+  const [[name, cat, raw, bill], ...rest] = list;
+  askRule(store, name, cat, () => askRules(store, rest), { raw, bill });
 }
 
 // After a swipe: keep this description out of the group next time too?
@@ -615,6 +689,7 @@ function askKeepOut(store, t, g) {
     cancelLabel: 'Just this time',
     body: `<p>Keep <strong>${escapeHtml(descOf(t))}</strong> out of the <strong>${escapeHtml(g.name)}</strong> group on future imports too?</p>`,
     onSubmit() {
+      store.sameAction();
       store.update((st) => {
         st.noGroup = st.noGroup || [];
         if (!st.noGroup.some((r) => r.key === g.key && r.raw === descOf(t))) st.noGroup.push({ key: g.key, raw: descOf(t) });
@@ -670,14 +745,46 @@ if (typeof document !== 'undefined') {
 // Did you change this transaction's name from what the bank text gives?
 const renamedFrom = (s, t) => !!t.raw && !!t.payee && t.payee.trim().toLowerCase() !== String(renamedPayee(s, cleanPayee(t.raw))).trim().toLowerCase();
 
-export function askRule(store, payee, category, next, opts = {}) {
-  const s = store.state;
+// What an "always file this here" rule would do, or null when there's nothing to offer.
+function ruleOffer(s, payee, category, opts = {}) {
   const name = (opts.name || '').trim();
-  const key = storeKey(opts.raw && name ? cleanPayee(opts.raw) : payee);
-  const existing = ruleFor(s, opts.raw && name ? cleanPayee(opts.raw) : payee);
-  if (existing && existing.category === category && (!name || existing.name === name)) { next?.(); return; }
+  if (neverAlways(payee, name, opts.raw, opts.bill)) return null;
+  const from = opts.raw && name ? cleanPayee(opts.raw) : payee;
+  const key = storeKey(from);
+  const existing = ruleFor(s, from);
+  if (!key || (existing && existing.category === category && (!name || existing.name === name))) return null;
   const others = s.transactions.filter((t) => t.type === 'expense' && !t.review && !t.splits && storeKey(t.payee) === key && t.category !== category);
-  const label = key.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return { key, category, name, existing, others, label: key.replace(/\b[a-z]/g, (c) => c.toUpperCase()) };
+}
+
+function saveRule(store, offer, fixPast) {
+  const { key, category, name, label, others } = offer;
+  store.update((st) => {
+    st.categoryRules = (st.categoryRules || []).filter((r) => r.match.toLowerCase() !== key);
+    st.categoryRules.push({ id: uid(), match: key, category, ...(name ? { name } : {}), createdAt: new Date().toISOString() });
+    if (fixPast) for (const o of others) { const t = st.transactions.find((x) => x.id === o.id); if (t) t.category = category; }
+  });
+  toast(`Rule saved: ${label} → ${catName(store.state, category)}`);
+}
+
+// The tick box under "Looks right" on the one-at-a-time card.
+function alwaysBox(s, t, picked) {
+  if (t.type !== 'expense' || t.splits || !picked) return '';
+  const offer = ruleOffer(s, t.payee, picked, { raw: t.raw, name: renamedFrom(s, t) ? t.payee : '', bill: billName(s, currentLink(t, picked).linkId) });
+  if (!offer) return '';
+  const on = !!ui.always[t.id];
+  const n = offer.others.length;
+  return `
+    <label class="check"><input type="checkbox" data-always="${t.id}" ${on ? 'checked' : ''}> Always file ${escapeHtml(offer.label)} under ${escapeHtml(catName(s, picked))}${offer.name ? ` and show it as ${escapeHtml(offer.name)}` : ''}</label>
+    ${on && n ? `<label class="check"><input type="checkbox" data-always-past="${t.id}" ${ui.alwaysPast[t.id] ? 'checked' : ''}> Also change ${n} past ${n === 1 ? 'entry' : 'entries'}</label>` : ''}`;
+}
+
+// Asked as a pop-up after confirming a whole store group.
+export function askRule(store, payee, category, next, opts = {}) {
+  const offer = ruleOffer(store.state, payee, category, opts);
+  if (!offer) { next?.(); return; }
+  const { label, name, existing, others } = offer;
+  const s = store.state;
   setTimeout(() => openDialog({
     title: `Always file ${label} under ${catName(s, category)}?`,
     submitLabel: 'Always',
@@ -686,13 +793,8 @@ export function askRule(store, payee, category, next, opts = {}) {
       <p class="muted">Future imports from ${escapeHtml(label)} will be sorted into ${escapeHtml(catName(s, category))} automatically${name ? ` and shown in your app as <strong>${escapeHtml(name)}</strong>` : ''}.${name ? ' The bank\'s original text is still kept.' : ''}${existing ? ` This replaces your rule that files it under ${escapeHtml(catName(s, existing.category))}.` : ''} You can change rules in Settings.</p>
       ${others.length ? `<label class="check"><input type="checkbox" name="fixPast"> Also change ${others.length} past ${escapeHtml(label)} ${others.length === 1 ? 'entry' : 'entries'} to ${escapeHtml(catName(s, category))}</label>` : ''}`,
     onSubmit(form) {
-      const fixPast = form.elements.fixPast?.checked;
-      store.update((st) => {
-        st.categoryRules = (st.categoryRules || []).filter((r) => r.match.toLowerCase() !== key);
-        st.categoryRules.push({ id: uid(), match: key, category, ...(name ? { name } : {}), createdAt: new Date().toISOString() });
-        if (fixPast) for (const o of others) { const t = st.transactions.find((x) => x.id === o.id); if (t) t.category = category; }
-      });
-      toast(`Rule saved: ${label} → ${catName(s, category)}`);
+      store.sameAction();
+      saveRule(store, offer, form.elements.fixPast?.checked);
       return undefined;
     },
     onClose: () => next?.(),
@@ -719,7 +821,7 @@ function openEdit(store, t) {
       <label class="field">Notes
         <textarea class="note-input" name="note" rows="3" maxlength="1000" placeholder="Optional: anything else about this transaction">${escapeHtml(t.note || '')}</textarea>
       </label>
-      ${t.raw && t.type === 'expense' ? `<p class="muted small">Bank text (kept as is): <span class="raw-desc small">${escapeHtml(t.raw)}</span></p>
+      ${t.raw && t.type === 'expense' && !neverAlways(t.raw, t.payee, billName(store.state, linkOf(t))) ? `<p class="muted small">Bank text (kept as is): <span class="raw-desc small">${escapeHtml(t.raw)}</span></p>
       <label class="check"><input type="checkbox" name="remember"> Always file future "${escapeHtml(storeKey(cleanPayee(t.raw)).replace(/\b[a-z]/g, (c) => c.toUpperCase()))}" transactions under ${escapeHtml(catName(store.state, ui.picked[t.id] ?? t.category))} and show them with this name</label>` : ''}`,
     onSubmit(form) {
       const el = form.elements;
@@ -826,7 +928,7 @@ function openIncomeSplit(store, t, { onSaved, collection }) {
         <input name="amt${i}" data-amt type="number" inputmode="decimal" min="0" step="0.01" value="${p.amount}" placeholder="0.00" aria-label="Amount ${i + 1}">
       </div>
       <input name="note${i}" data-note maxlength="120" autocomplete="off" value="${escapeHtml(p.note || '')}" placeholder="Note (optional)" aria-label="Note ${i + 1}">
-      <div data-part-refund ${isRefundSource(s, p.source) ? '' : 'hidden'}>${refundPickerHtml(s, { selectedId: p.refundOf || '', excludeId: t.id })}</div>
+      <div data-part-refund ${isRefundSource(s, p.source) ? '' : 'hidden'}>${refundPickerHtml(s, { selectedId: p.refundOf || '', excludeId: t.id, amount: p.amount })}</div>
     </div>`;
   const read = (form) => [...form.querySelectorAll('.split-part')].map((r) => {
     const source = r.querySelector('select').value;
@@ -851,6 +953,7 @@ function openIncomeSplit(store, t, { onSaved, collection }) {
       const left = form.querySelector('[data-left]');
       const rest = () => round2(t.amount - read(form).reduce((a, p) => a + p.amount, 0));
       const update = () => {
+        for (const part of rows.querySelectorAll('.split-part')) suggestSameAmount(part.querySelector('[data-part-refund]'), part.querySelector('[data-amt]').value);
         const r = rest();
         left.textContent = r === 0 ? 'Adds up to the total.' : r > 0 ? `${money(r)} left to assign` : `${money(-r)} over the total`;
         left.className = `small ${r === 0 ? 'text-ok' : 'text-warn'}`;

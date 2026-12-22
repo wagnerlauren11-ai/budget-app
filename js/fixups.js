@@ -6,6 +6,20 @@ import { autoLink } from './paylink.js';
 
 const FIXUPS = [
   {
+    id: 'rent-monthly-2026-12',
+    // Rent becomes one total a month (due by month end), paid in pieces. A weekly amount is turned
+    // into the monthly one (four weeks). Returns false to try again later if there's no rent bill yet.
+    run(st) {
+      const r = st.recurring.find((x) => x.kind === 'bill' && /\brent\b/i.test(x.name || ''));
+      if (!r) return false;
+      const weeks = { weekly: 4, biweekly: 2 }[r.frequency] || 1;
+      if (Number(r.amount) > 0) r.amount = Number(r.amount) * weeks;
+      const d = new Date();
+      Object.assign(r, { frequency: 'monthly', dueDay: 31, runningFrom: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+      return true;
+    },
+  },
+  {
     id: 'payback-category-2026-12',
     // A "Payback" withdrawal category, for paying back money you borrowed.
     run(st) {
@@ -73,7 +87,7 @@ export function runFixups(store) {
   const todo = FIXUPS.filter((f) => !done.includes(f.id));
   if (!todo.length) return;
   store.update((st) => {
-    for (const f of todo) f.run(st);
-    st.settings.fixups = [...(st.settings.fixups || []), ...todo.map((f) => f.id)];
-  });
+    const ran = todo.filter((f) => f.run(st) !== false);
+    st.settings.fixups = [...(st.settings.fixups || []), ...ran.map((f) => f.id)];
+  }, { silent: true });
 }

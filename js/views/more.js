@@ -1,3 +1,4 @@
+import { registerFixer } from '../attention.js';
 import { uid, escapeHtml, toast, formatDate } from '../utils.js';
 import { openDialog } from '../dialog.js';
 
@@ -86,3 +87,5 @@ function noteDialog(store, n) {
     },
   });
 }
+
+registerFixer('note', noteDialog);
