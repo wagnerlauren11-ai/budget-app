@@ -1,5 +1,5 @@
 // Debt payoff plans: which debts are in a plan, how much to pay each month, and progress this month.
-import { allDebts, payoffPlan, monthRange, monthKey, parseDate, round2 } from './finance.js';
+import { allDebts, cardApr, payoffPlan, monthRange, monthKey, parseDate, round2 } from './finance.js';
 import { inRange } from './dates.js';
 
 // Months from now until the first day of a 'YYYY-MM' month (at least 1).
@@ -25,7 +25,7 @@ export function paidToward(s, debtId, range) {
 // Every card and debt that can go in a plan (including ones already paid off, so a plan keeps its list).
 export function planCandidates(s) {
   const owed = new Map(allDebts(s).map((d) => [d.id, d]));
-  const cards = s.accounts.filter((a) => a.type === 'credit' && !a.archived).map((a) => owed.get(a.id) || { id: a.id, name: a.name, kind: 'card', balance: 0, apr: Number(a.apr) || 0, min: Number(a.minPayment) || 0 });
+  const cards = s.accounts.filter((a) => a.type === 'credit' && !a.archived).map((a) => owed.get(a.id) || { id: a.id, name: a.name, kind: 'card', balance: 0, apr: cardApr(a), min: Number(a.minPayment) || 0 });
   const others = s.debts.filter((d) => !d.archived).map((d) => owed.get(d.id) || { id: d.id, name: d.name, kind: d.kind, balance: 0, apr: Number(d.apr) || 0, min: Number(d.minPayment) || 0 });
   return [...cards, ...others].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 }

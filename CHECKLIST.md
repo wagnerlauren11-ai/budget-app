@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.43
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.44
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,10 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.44 (pull request merged)
+- [x] Credit cards have a **Monthly fee** line; it shows on the card and the payoff calculator counts it
+- [x] Credit cards have a **Monthly periodic rate (%)** line; the payoff calculator uses it for each month's interest
+- [x] Version 3.44
 - [x] Publish version 3.43 (pull request merged)
 - [x] Earnings: three monthly goal tiers (budget; budget + debt pay-down; that + $1,000), and the Weekly Goal aims at the next tier not reached
 - [x] Version 3.43
