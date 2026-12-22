@@ -18,7 +18,7 @@ import {
   goalStatus, goalSaved, round2,
 } from '../finance.js';
 
-const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '', openNotes: new Set() };
+const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '', txOpen: false, openNotes: new Set() };
 const NOTE_PREVIEW = 40;
 const SUBS = [['activity', 'Activity'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['savings', 'Savings']];
 
@@ -130,18 +130,19 @@ function txList(s) {
 
 function activity(s) {
   const range = monthRange(ui.month);
-  const spentBy = {};
   let spent = 0;
   for (const t of s.transactions) {
-    if (t.type !== 'expense' || !inRange(parseDate(t.date), range)) continue;
-    const k = keptShare(s, t);
-    for (const p of expenseParts(t)) spentBy[p.category] = (spentBy[p.category] || 0) + p.amount * k;
-    spent += netAmount(s, t);
+    if (t.type === 'expense' && inRange(parseDate(t.date), range)) spent += netAmount(s, t);
   }
   spent -= groceryFigures(s, range).credit;
   const income = manualIncome(s, range) + timeIncome(s, range).total;
-  const cats = Object.entries(spentBy).sort((a, b) => b[1] - a[1]);
-  const maxCat = cats.length ? cats[0][1] : 0;
+  // Spending by category counts the same way as the Budget tab, so the two always agree.
+  const cats = budgetRows(s, ui.month).filter((r) => r.spent > 0 || r.budget > 0)
+    .sort((a, b) => b.spent - a.spent || a.cat.name.localeCompare(b.cat.name));
+  const maxCat = Math.max(0, ...cats.map((r) => r.spent));
+  const catSpent = cats.reduce((a, r) => a + r.spent, 0);
+  const catBudget = cats.reduce((a, r) => a + r.budget, 0);
+  const vsBudget = (used, budget) => `<strong${budget && used > budget + 0.005 ? ' class="text-warn"' : ''}>${money(used)} / ${budget ? money(budget) : 'no budget'}</strong>`;
 
   const months = [];
   for (let i = 5; i >= 0; i--) {
@@ -177,29 +178,30 @@ function activity(s) {
 
     ${reviewCount(s) ? `<a class="card notice review-banner" href="#/money/review"><span><strong>${reviewCount(s)} imported transaction${reviewCount(s) === 1 ? '' : 's'} to review</strong><span class="muted small block">Check they're in the right categories</span></span><span aria-hidden="true">&#8250;</span></a>` : ''}
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Transactions</h2>
-        <span class="btn-row tight">
-          <button class="btn secondary small-btn" type="button" data-action="bank-files">Bank files</button>
-          <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
-        </span>
-      </div>
-      <div id="tx-list">${txList(s)}</div>
-    </section>
-
     ${cats.length ? `
     <section class="card">
       <h2>Spending by category</h2>
       <p class="muted small">${monthLabel(ui.month)}</p>
+      <div class="hbar-head hbar-total"><span>Total spent / budget</span>${vsBudget(catSpent, catBudget)}</div>
       <div class="hbar-list">
-        ${cats.map(([id, v]) => `
+        ${cats.map((r) => `
           <div class="hbar">
-            <div class="hbar-head"><span>${escapeHtml(catName(s, id))}</span><strong>${money(v)}</strong></div>
-            <span class="hbar-track"><span style="width:${(v / maxCat) * 100}%"></span></span>
+            <div class="hbar-head"><span>${escapeHtml(r.cat.name)}</span>${vsBudget(r.spent, r.budget)}</div>
+            <span class="hbar-track"><span style="width:${maxCat ? (r.spent / maxCat) * 100 : 0}%"></span></span>
           </div>`).join('')}
       </div>
     </section>` : ''}
+
+    <section class="card">
+      <details class="tx-drop"${ui.txOpen ? ' open' : ''}>
+        <summary><h2>Transactions</h2></summary>
+        <div id="tx-list">${txList(s)}</div>
+      </details>
+      <div class="btn-row tight">
+        <button class="btn secondary small-btn" type="button" data-action="bank-files">Bank files</button>
+        <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
+      </div>
+    </section>
 
     <section class="card">
       <h2>Spending, last 6 months</h2>
@@ -716,6 +718,9 @@ function bind(main, store, tab) {
       default: return undefined;
     }
   };
+  // Transactions stays the way you left it while the screen redraws.
+  const drop = main.querySelector('.tx-drop');
+  if (drop) drop.ontoggle = () => { ui.txOpen = drop.open; };
   main.onchange = (ev) => {
     if (tab === 'review' && reviewChange(store, ev.target)) { rerender(); return; }
     if (ev.target.id === 'f-account') { ui.account = ev.target.value; rerender(); }
@@ -725,6 +730,7 @@ function bind(main, store, tab) {
     if (ev.target.id === 'f-search') {
       ui.search = ev.target.value;
       main.querySelector('#tx-list').innerHTML = txList(store.state);
+      if (ui.search) main.querySelector('.tx-drop').open = true; // show what the search found
     }
   };
 }

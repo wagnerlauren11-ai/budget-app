@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.39
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.40
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,10 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.40 (pull request merged)
+- [x] Money › Activity: **Spending by category** now comes before **Transactions**, and Transactions is a drop-down that stays closed until you open it
+- [x] Spending by category shows **spent / budget** as a total and on each category
+- [x] Version 3.40
 - [x] Publish version 3.39 (pull request merged)
 - [x] Check and upload: **Edit** opens that transaction on the one-at-a-time page; Looks right brings you back
 - [x] Check and upload: search bar and sorting by **Date**, **A–Z**, **Category** or **Deposit / Withdrawal**
