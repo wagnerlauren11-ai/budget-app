@@ -5,7 +5,7 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { openFixer } from '../attention.js';
-import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment, runningSummary } from '../paylink.js';
+import { linkable, linkOptions, linkOf, dueDates, bestDueDate, applyLink, finalizeLinked, LINK_KINDS, recurringFromPayment, runningSummary, rentMonthSelect } from '../paylink.js';
 import { options } from '../ui.js';
 import { shortDate } from '../dates.js';
 import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome, suggestSameAmount } from '../refunds.js';
@@ -216,7 +216,7 @@ function groupsView(s, groups, all) {
 function currentLink(t, cat) {
   const L = ui.link[t.id];
   if (L) return L;
-  return cat === t.category ? { linkId: linkOf(t), due: t.dueDates?.length ? t.dueDates : t.dueDate || null } : { linkId: '', due: null };
+  return cat === t.category ? { linkId: linkOf(t), due: t.dueDates?.length ? t.dueDates : t.dueDate || null, month: t.rentMonth || null } : { linkId: '', due: null };
 }
 
 function singleView(s, all, groups) {
@@ -378,7 +378,8 @@ function linkFields(s, t, cat, linkId, due, attr, dueAttr) {
   const dates = item && dueAttr ? dueDates(s, linkId, t) : [];
   const chosen = dueSet(due, item ? bestDueDate(s, linkId, t) : null);
   return `
-    ${item ? runningSummary(s, linkId, t.amount, t.id) : ''}
+    ${item ? runningSummary(s, linkId, t.amount, t.id, t.rentMonth) : ''}
+    ${item && attr.startsWith('data-ov-link') ? rentMonthSelect(s, linkId, t.id, t.rentMonth, `data-ov-month="${t.id}"`) : ''}
     <label class="field link-field">${LINK_LABEL[cat]}
       <select ${attr} data-link-cat="${cat}" data-tx="${t.id}"><option value="">${opts.length ? 'Choose…' : NONE_LABEL[cat].replace(/ \(.*\)$/, '')}</option>${opts.map((o) => `<option value="${o.id}" ${o.id === linkId ? 'selected' : ''}>${escapeHtml(o.name)}${o.card ? ' (card)' : ''}</option>`).join('')}<option value="__new">+ Add a new ${LINK_KINDS[cat]}…</option></select>
     </label>
@@ -405,10 +406,10 @@ function dueChecks(s, t, item, dates, chosen, attr) {
 }
 
 // The due date choice for a picked bill or subscription.
-function dueBlock(s, t, linkId, due, dueAttr) {
+function dueBlock(s, t, linkId, due, dueAttr, month) {
   const item = s.recurring.find((r) => r.id === linkId);
   const dates = item ? dueDates(s, linkId, t) : [];
-  if (!dates.length) return runningSummary(s, linkId, t.amount, t.id);
+  if (!dates.length) return runningSummary(s, linkId, t.amount, t.id, month);
   return dueChecks(s, t, item, dates, dueSet(due, bestDueDate(s, linkId, t)), dueAttr);
 }
 
@@ -439,11 +440,14 @@ function categoryList(s, t, picked) {
         return `${row}
           <div class="cat-sub" role="radiogroup" aria-label="${LINK_LABEL[c.id]}">
             ${!opts.length && c.id === 'debt' ? `<p class="muted small">${NONE_LABEL[c.id]}</p>` : ''}
-            ${opts.map((o) => `
+            ${opts.map((o) => {
+              const month = o.id === L.linkId && c.id !== 'debt' ? rentMonthSelect(s, o.id, t.id, L.month, `data-rent-month="${t.id}"`) : '';
+              return `${month ? '<div class="rent-row">' : ''}
               <button type="button" class="cat-row sub${o.id === L.linkId ? ' active' : ''}" role="radio" aria-checked="${o.id === L.linkId}" data-action="pick-link" data-id="${t.id}" data-link-id="${o.id}">
                 <span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${escapeHtml(o.name)}${o.card ? ' <span class="muted small">card</span>' : ''}</span>
-              </button>
-              ${o.id === L.linkId && c.id !== 'debt' ? dueBlock(s, t, o.id, L.due, `data-due="${t.id}"`) : ''}`).join('')}
+              </button>${month ? `${month}</div>` : ''}
+              ${o.id === L.linkId && c.id !== 'debt' ? dueBlock(s, t, o.id, L.due, `data-due="${t.id}"`, L.month) : ''}`;
+            }).join('')}
             ${c.id !== 'debt' && t.payee && !opts.some((o) => o.name.trim().toLowerCase() === t.payee.trim().toLowerCase()) ? `
               <button type="button" class="cat-row sub add" data-action="add-sub" data-id="${t.id}" data-cat="${c.id}">
                 <span class="cat-plus" aria-hidden="true">+</span><span class="cat-name">Add ${escapeHtml(t.payee)} as a ${LINK_KINDS[c.id]} <span class="muted small">(${money(t.amount)} monthly, on the ${ordinalDay(parseDate(t.date).getDate())})</span></span>
@@ -595,7 +599,7 @@ export function reviewClick(store, btn) {
       confirm(store, [id], t.splits && !repicked ? {} : { category: cat, splits: repicked ? null : t.splits });
       store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) x.paybackOf = !x.splits && isPaybackCategory(st, x.category) ? (linkTo ?? x.paybackOf ?? null) || null : null; });
       if (!t.splits || repicked) {
-        store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) applyLink(st, x, cat, L.linkId, L.due); });
+        store.update((st) => { const x = st.imports.find((y) => y.id === id); if (x) { applyLink(st, x, cat, L.linkId, L.due); x.rentMonth = L.month || null; } });
       }
       delete ui.link[id];
       if (offer) saveRule(store, offer, fixPast);
@@ -633,6 +637,15 @@ export function reviewClick(store, btn) {
 
 export function reviewChange(store, el) {
   if (el.dataset.always) { ui.always[el.dataset.always] = el.checked; return true; }
+  if (el.dataset.rentMonth) {
+    const t = store.state.imports.find((x) => x.id === el.dataset.rentMonth);
+    if (t) ui.link[t.id] = { ...currentLink(t, ui.picked[t.id] ?? t.category), month: el.value };
+    return true;
+  }
+  if (el.dataset.ovMonth) {
+    store.update((st) => { const t = st.imports.find((x) => x.id === el.dataset.ovMonth); if (t) t.rentMonth = el.value; });
+    return false;
+  }
   if (el.dataset.alwaysPast) { ui.alwaysPast[el.dataset.alwaysPast] = el.checked; return true; }
   if (el.dataset.link) { ui.link[el.dataset.link] = { linkId: el.value, due: null }; return true; }
   if (el.dataset.due) {
@@ -886,6 +899,9 @@ function openEdit(store, t) {
       <label class="field">Amount
         <input class="amount-input" name="amount" type="number" inputmode="decimal" min="0" step="0.01" value="${t.amount}" placeholder="0.00">
       </label>
+      <label class="field">Date
+        <input name="date" type="date" required value="${escapeHtml(t.date)}">
+      </label>
       <div class="field">Type
         <div class="segmented full" role="radiogroup" aria-label="Withdrawal or deposit">
           ${[['expense', 'Withdrawal (−)'], ['income', 'Deposit (+)']].map(([v, label]) => `<label class="seg-radio"><input type="radio" name="type" value="${v}" ${t.type === v ? 'checked' : ''}><span>${label}</span></label>`).join('')}
@@ -903,11 +919,13 @@ function openEdit(store, t) {
       const type = el.type.value;
       if (!payee) return 'Enter a name.';
       if (!(amount > 0)) return 'Enter an amount above zero.';
+      if (!el.date.value) return 'Choose a date.';
       store.update((st) => {
         const x = st.imports.find((y) => y.id === t.id);
         if (!x) return;
         x.payee = payee;
         x.note = el.note.value.trim();
+        x.date = el.date.value;
         if (Math.abs(x.amount - amount) > 0.005) { x.amount = amount; x.splits = null; }
         setDirection(st, x, type);
       });

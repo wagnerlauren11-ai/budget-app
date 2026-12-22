@@ -156,7 +156,7 @@ export const shareFor = (t, key) => { const c = coveredDates(t); return c.includ
 // Rent is paid in pieces: one total a month, due by the end of it. Payments fill the oldest unpaid month
 // first, and anything extra rolls into the next.
 export const isRunning = (item) => item?.kind === 'bill' && (item.frequency || 'monthly') === 'monthly' && /\brent\b/i.test(item.name || '');
-const nextMonth = (mk) => { const [y, m] = mk.split('-').map(Number); return monthKey(new Date(y, m, 1)); };
+export const nextMonth = (mk) => { const [y, m] = mk.split('-').map(Number); return monthKey(new Date(y, m, 1)); };
 export function runningMonths(item, payments) {
   const total = Number(item.amount) || 0;
   const mine = payments.filter((t) => t.recurringId === item.id);
@@ -164,9 +164,9 @@ export function runningMonths(item, payments) {
   const added = item.createdAt ? monthKey(new Date(item.createdAt)) : null;
   const start = item.runningFrom || added || mine.map(monthOf).sort()[0] || monthKey(new Date());
   const paid = new Map();
-  let mk = start;
-  for (const t of mine.filter((x) => monthOf(x) >= start).sort((a, b) => a.date.localeCompare(b.date))) {
-    let rest = Number(t.amount) || 0;
+  const pour = (amount, from) => {
+    let mk = from;
+    let rest = Number(amount) || 0;
     while (total > 0 && rest > 0.005) {
       const room = round2(total - (paid.get(mk) || 0));
       if (room <= 0.005) { mk = nextMonth(mk); continue; }
@@ -174,10 +174,15 @@ export function runningMonths(item, payments) {
       paid.set(mk, round2((paid.get(mk) || 0) + put));
       rest = round2(rest - put);
     }
-  }
-  // The month the next payment goes toward.
-  if (total > 0 && (paid.get(mk) || 0) >= total - 0.005) mk = nextMonth(mk);
-  return { paid, open: mk, left: round2(total - (paid.get(mk) || 0)), after: nextMonth(mk) };
+    return mk;
+  };
+  // A month you chose yourself (t.rentMonth) is filled first; the rest fill the oldest unpaid months.
+  const byDate = [...mine].sort((a, b) => a.date.localeCompare(b.date));
+  for (const t of byDate.filter((x) => x.rentMonth)) pour(t.amount, t.rentMonth);
+  let mk = start;
+  for (const t of byDate.filter((x) => !x.rentMonth && monthOf(x) >= start)) mk = pour(t.amount, mk);
+  while (total > 0 && (paid.get(mk) || 0) >= total - 0.005) mk = nextMonth(mk);
+  return { paid, start, open: mk, left: round2(total - (paid.get(mk) || 0)), after: nextMonth(mk) };
 }
 
 // What has been paid toward one due date of a bill, subscription or scheduled income.
