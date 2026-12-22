@@ -13,7 +13,7 @@ import { parseDate, round2 } from '../finance.js';
 import { refLabel, cleanPayee } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {} };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {}, listOpen: false, listSort: 'date', listSearch: '' };
 
 // Where you are in Review (stores or one at a time, skipped charges, the category you picked but haven't
 // confirmed yet) is kept on this device, so closing and reopening the app puts you back where you were.
@@ -138,7 +138,8 @@ export function renderReview(s) {
   const groups = groupsOf(s);
   if (!ui.phase) ui.phase = groups.length ? 'groups' : 'single';
   if (ui.phase === 'groups' && !groups.length) ui.phase = 'single';
-  const html = ui.phase === 'groups' ? groupsView(s, groups, all) : singleView(s, all, groups);
+  if (ui.phase === 'groups') ui.listOpen = false;
+  const html = ui.phase === 'groups' ? groupsView(s, groups, all) : ui.listOpen ? reviewedView(s) : singleView(s, all, groups);
   saveUi();
   return html;
 }
@@ -234,6 +235,7 @@ function singleView(s, all, groups) {
     <section class="card review-card">
       <div class="review-progress">
         <span class="muted small">To review</span>
+        <button type="button" class="btn secondary small-btn" data-action="reviewed-list">Reviewed (${s.imports.length - all.length})</button>
         <span class="muted small">${all.length} left</span>
       </div>
       ${progressBar(total ? done / total : 0)}
@@ -269,9 +271,57 @@ function singleView(s, all, groups) {
         <span class="muted small">${at + 1} of ${line.length}</span>
         <button type="button" class="btn secondary" data-action="nav-to" data-id="${next ? next.id : ''}" aria-label="Next transaction" ${next ? '' : 'disabled'}>&#8594;</button>
       </div>
+      ${t.review ? '' : '<button type="button" class="btn" data-action="reviewed-close">Back to where I left off</button>'}
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
       ${filesLink}
     </section>`;
+}
+
+// ---------- Reviewed so far: checked and waiting to be uploaded ----------
+const LIST_SORTS = [['date', 'Date'], ['name', 'A\u2013Z'], ['category', 'Category'], ['type', 'Deposit / Withdrawal']];
+const groupName = (s, t) => (t.splits ? 'Split' : t.type === 'income' ? (t.source ? sourceName(s, t.source) : 'No source') : catName(s, t.category));
+
+function reviewedView(s) {
+  const byDate = (a, b) => b.date.localeCompare(a.date);
+  const byName = (a, b) => (a.payee || '').localeCompare(b.payee || '') || byDate(a, b);
+  const order = {
+    date: byDate,
+    name: byName,
+    category: (a, b) => groupName(s, a).localeCompare(groupName(s, b)) || byDate(a, b),
+    type: (a, b) => (a.type === 'income') - (b.type === 'income') || byDate(a, b),
+  }[ui.listSort] || byDate;
+  const list = s.imports.filter((t) => !t.review).sort(order);
+  const words = ui.listSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = (t) => [t.payee, t.raw, t.note, groupName(s, t), t.splits ? splitLabel(s, t) : '', dateLabel(t.date), t.amount.toFixed(2), t.type === 'income' ? 'deposit' : 'withdrawal'].join(' ').toLowerCase();
+  const back = '<button type="button" class="btn" data-action="reviewed-close">Back to where I left off</button>';
+  return `
+    <section class="card">
+      <input type="search" data-reviewed-search placeholder="Search reviewed transactions" autocomplete="off" aria-label="Search reviewed transactions" value="${escapeHtml(ui.listSearch)}">
+      <div class="card-head"><h2>Reviewed (${list.length})</h2>${back}</div>
+      <div class="segmented full reviewed-sorts" role="group" aria-label="Sort by">
+        ${LIST_SORTS.map(([id, label]) => `<button type="button" class="seg${ui.listSort === id ? ' active' : ''}" aria-pressed="${ui.listSort === id}" data-action="reviewed-sort" data-sort="${id}">${label}</button>`).join('')}
+      </div>
+      <div class="reviewed-list">
+        ${list.map((t) => {
+          const h = hay(t);
+          return `
+          <button type="button" class="entry-row" data-action="reviewed-open" data-id="${t.id}" data-hay="${escapeHtml(h)}" ${words.every((w) => h.includes(w)) ? '' : 'hidden'}>
+            <span class="entry-main"><span class="entry-title">${escapeHtml(t.payee || 'No description')}</span><span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(groupName(s, t))}</span></span>
+            <span class="entry-nums"><span class="amt ${t.type === 'income' ? 'in' : ''}">${t.type === 'income' ? '+' : '&minus;'}${money(t.amount)}</span></span>
+          </button>`;
+        }).join('') || '<p class="muted">Nothing reviewed yet.</p>'}
+      </div>
+    </section>`;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('input', (e) => {
+    const input = e.target.closest?.('[data-reviewed-search]');
+    if (!input) return;
+    ui.listSearch = input.value;
+    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    for (const row of document.querySelectorAll('.reviewed-list [data-hay]')) row.hidden = !words.every((w) => row.dataset.hay.includes(w));
+  });
 }
 
 // ---------- Overview: everything checked, ready to upload ----------
@@ -434,6 +484,15 @@ export function reviewClick(store, btn) {
       ui.refundOf[id] = btn.dataset.expense;
       return true;
     case 'nav-to': if (id) ui.viewId = id; return true;
+    case 'reviewed-list': Object.assign(ui, { listOpen: true, listSort: 'date', listSearch: '' }); scrollNext = true; return true;
+    case 'reviewed-sort': ui.listSort = btn.dataset.sort; return true;
+    case 'reviewed-open': Object.assign(ui, { listOpen: false, viewId: id }); scrollNext = true; return true;
+    // From the list you return to the card you were on; from an old card, to the next one still to review.
+    case 'reviewed-close':
+      if (!ui.listOpen) ui.viewId = null;
+      ui.listOpen = false;
+      scrollNext = true;
+      return true;
     case 'review-single': ui.phase = 'single'; return true;
     case 'review-groups': ui.phase = 'groups'; return true;
     case 'confirm-group': {
@@ -663,7 +722,7 @@ function confirm(store, ids, patch) {
 
 // Open one imported transaction on the one-at-a-time card (used by "Review last action").
 export function showInReview(id) {
-  Object.assign(ui, { phase: 'single', viewId: id });
+  Object.assign(ui, { phase: 'single', viewId: id, listOpen: false });
   saveUi();
   scrollNext = true;
   if (location.hash === '#/money/review') window.dispatchEvent(new Event('hashchange'));
