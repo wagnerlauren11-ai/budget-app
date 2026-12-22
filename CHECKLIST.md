@@ -19,8 +19,11 @@ Nothing waiting.
 
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
+### Fix later
+- [ ] Earnings picture upload still doesn't work with your real pictures (you're adding entries manually for now)
+
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.46
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.47
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +35,7 @@ Nothing waiting.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.47: Earnings manual entry button, goal amounts swapped, hours and earnings by week, month and year
 - [x] Publish version 3.46: earnings pictures read the time and pay rate, including small, faint and dark-mode text
 - [x] Publish version 3.45: interest rates show rounded to 2 decimals; the math still uses the full number
 - [x] Publish version 3.44 (pull request merged)
