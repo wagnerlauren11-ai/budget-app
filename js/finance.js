@@ -162,7 +162,8 @@ export function runningMonths(item, payments) {
   const mine = payments.filter((t) => t.recurringId === item.id);
   const monthOf = (t) => String(t.dueDate || t.date).slice(0, 7);
   const added = item.createdAt ? monthKey(new Date(item.createdAt)) : null;
-  const start = item.runningFrom || added || mine.map(monthOf).sort()[0] || monthKey(new Date());
+  // An earlier payment (like one from last month's bank statement) starts the count earlier.
+  const start = [item.runningFrom || added, mine.map(monthOf).sort()[0]].filter(Boolean).sort()[0] || monthKey(new Date());
   const paid = new Map();
   const parts = new Map(); // month -> the payments counted toward it
   const pour = (t, from) => {
@@ -182,7 +183,7 @@ export function runningMonths(item, payments) {
   const byDate = [...mine].sort((a, b) => a.date.localeCompare(b.date));
   for (const t of byDate.filter((x) => x.rentMonth)) pour(t, t.rentMonth);
   let mk = start;
-  for (const t of byDate.filter((x) => !x.rentMonth && monthOf(x) >= start)) mk = pour(t, mk);
+  for (const t of byDate.filter((x) => !x.rentMonth)) mk = pour(t, mk);
   while (total > 0 && (paid.get(mk) || 0) >= total - 0.005) mk = nextMonth(mk);
   return { paid, parts, start, open: mk, left: round2(total - (paid.get(mk) || 0)), after: nextMonth(mk) };
 }
