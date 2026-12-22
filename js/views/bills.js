@@ -5,7 +5,7 @@ import { monthNav, statusChip, options } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { addDays, startOfWeek, dayKey, shortDate } from '../dates.js';
 import {
-  monthKey, monthRange, shiftMonth, monthLabel, schedule, monthlyCost, FREQUENCIES, RECURRING_KINDS, today, paidSoFar, parseDate, coveredDates,
+  monthKey, monthRange, shiftMonth, monthLabel, schedule, monthlyCost, FREQUENCIES, RECURRING_KINDS, today, paidSoFar, parseDate, coveredDates, isRunning,
 } from '../finance.js';
 import { ordinal } from './money.js';
 
@@ -23,6 +23,8 @@ export function renderBills(main, store) {
   const subsActive = s.recurring.filter((r) => r.kind === 'subscription' && r.active !== false);
   const subsMonthly = subsActive.reduce((a, r) => a + monthlyCost(r), 0);
   const owed = [...bills, ...subsOcc];
+  // Part payments (rent paid in pieces) count toward what's been paid.
+  const parts = owed.reduce((a, o) => a + (o.paid ? 0 : Math.min(o.part || 0, Number(o.item.amount) || 0)), 0);
 
   main.innerHTML = `
     <header class="page-header page-header-row">
@@ -39,7 +41,7 @@ export function renderBills(main, store) {
     </div>
 
     <div class="stat-grid three">
-      <div class="card stat"><span class="stat-label">Due this month</span><span class="stat-value">${money(sum(owed))}</span><span class="muted small">${money(sum(owed, true))} paid · ${money(sum(owed, false))} left</span></div>
+      <div class="card stat"><span class="stat-label">Due this month</span><span class="stat-value">${money(sum(owed))}</span><span class="muted small">${money(sum(owed, true) + parts)} paid · ${money(sum(owed, false) - parts)} left</span></div>
       <div class="card stat"><span class="stat-label">Subscriptions</span><span class="stat-value">${money(subsMonthly)}<span class="unit">/mo</span></span><span class="muted small">${money(subsMonthly * 12)} a year</span></div>
       <div class="card stat"><span class="stat-label">Scheduled income</span><span class="stat-value">${money(sum(income))}</span><span class="muted small">${money(sum(income, true))} received</span></div>
     </div>
@@ -250,13 +252,15 @@ export function recurringDialog(store, item, defaults = {}, { onSaved } = {}) {
 export function payOccurrence(store, item, dateKey) {
   const s = store.state;
   const paid = s.transactions.find((t) => t.recurringId === item.id && coveredDates(t).includes(dateKey));
-  if (paid) return openTransactionDialog(store, { tx: paid, title: `${item.name} payment` });
+  // Rent: each payment adds to the month, so offer a new one for what's left until it's all paid.
+  const left = isRunning(item) ? Math.round(((Number(item.amount) || 0) - paidSoFar(s, item, parseDate(dateKey))) * 100) / 100 : null;
+  if (paid && !(left > 0)) return openTransactionDialog(store, { tx: paid, title: `${item.name} payment` });
   const income = item.kind === 'income';
   return openTransactionDialog(store, {
     title: income ? `Received ${item.name}` : `Pay ${item.name}`,
     preset: {
       type: income ? 'income' : 'expense',
-      amount: Number(item.amount) || '',
+      amount: (left > 0 ? left : Number(item.amount)) || '',
       accountId: item.accountId || undefined,
       category: income ? null : item.kind === 'subscription' ? 'subscriptions' : 'bills',
       source: income ? item.source : null,

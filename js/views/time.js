@@ -756,3 +756,4 @@ function bind(main, store, byId) {
 }
 
 registerFixer('project', projectDialog);
+registerFixer('entry', entryDialog);

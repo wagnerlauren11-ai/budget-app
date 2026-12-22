@@ -31,6 +31,6 @@ export function runAutopay(store) {
       });
     }
   }
-  if (created.length) store.update((st) => st.transactions.push(...created));
+  if (created.length) store.update((st) => st.transactions.push(...created), { silent: true });
   return created.length;
 }

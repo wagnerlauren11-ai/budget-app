@@ -7,8 +7,8 @@ import { options } from './ui.js';
 import { today, balance, ACCOUNT_TYPES, parseDate, coveredDates } from './finance.js';
 import { shortDate } from './dates.js';
 import { openFixer } from './attention.js';
-import { bestDueDate, dueDates } from './paylink.js';
-import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome } from './refunds.js';
+import { bestDueDate, dueDates, runningSummary } from './paylink.js';
+import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome, suggestSameAmount } from './refunds.js';
 
 const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']];
 
@@ -165,6 +165,8 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       const renderDue = () => {
         const linkId = el.type.value === 'expense' && !form.querySelector('[data-link-row]').hidden ? el.linkId.value : '';
         if (!linkId || linkId === '__new') { dueRow.hidden = true; return; }
+        const running = runningSummary(store.state, linkId, el.amount.value, tx?.id);
+        if (running) { dueRow.innerHTML = running; dueRow.hidden = false; return; }
         const when = el.date.value || today();
         const list = dueDates(store.state, linkId, { id: tx?.id, date: when });
         for (const k of dueSel) if (!list.some((d) => d.key === k)) list.push({ key: k, date: parseDate(k), before: 0, paid: false });
@@ -181,13 +183,16 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         if (e.target === el.linkId) dueSel = new Set();
         if (['linkId', 'date', 'type', 'category'].includes(e.target.name)) renderDue();
       });
-      el.amount.addEventListener('input', dueHint);
+      el.amount.addEventListener('input', () => { if (dueRow.querySelector('.running')) renderDue(); else dueHint(); });
       const syncRefund = () => {
         const keptSplit = tx && isSplitIncome(tx) && el.source.value === tx.source;
         form.querySelector('[data-refund-wrap]').hidden = keptSplit || !(el.type.value === 'income' && isRefundSource(store.state, el.source.value));
         form.querySelector('[data-payback-wrap]').hidden = !(el.type.value === 'expense' && isPaybackCategory(store.state, el.category.value));
       };
       form.addEventListener('change', syncRefund);
+      const suggest = () => { for (const wrap of form.querySelectorAll('[data-refund-wrap], [data-payback-wrap]')) suggestSameAmount(wrap, el.amount.value); };
+      el.amount.addEventListener('input', suggest);
+      suggest();
       syncRefund();
       sync();
       renderDue();
@@ -290,6 +295,7 @@ export function renameEverywhere(store, oldName, newName) {
     body: `<p>${n ? `Change ${n === 1 ? 'the other transaction' : `all ${n} other transactions`} named <strong>${escapeHtml(oldName)}</strong> to <strong>${escapeHtml(newName)}</strong>?` : `Always use <strong>${escapeHtml(newName)}</strong> for <strong>${escapeHtml(oldName)}</strong>?`}</p>
       <p class="muted small">Bank imports named ${escapeHtml(oldName)} will use the new name too. You can undo this in Settings › Store names.</p>`,
     onSubmit() {
+      store.sameAction();
       const to = newName.trim();
       const toKey = to.toLowerCase();
       store.update((st) => {

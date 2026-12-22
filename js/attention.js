@@ -5,7 +5,7 @@
 import { openDialog, highlightNext } from './dialog.js';
 import { uid, money, escapeHtml, toast } from './utils.js';
 import { addDays, startOfDay, dayKey, shortDate } from './dates.js';
-import { schedule, parseDate } from './finance.js';
+import { schedule, parseDate, isRunning, paidSoFar, round2 } from './finance.js';
 import { openTransactionDialog } from './txdialog.js';
 
 // ---------- Which boxes matter for each kind of item ----------
@@ -101,6 +101,7 @@ export function askAboutBlanks(store, kind, id) {
         <p class="muted small">Add a reminder and it will show under Needs attention on Home until you fill ${fresh.length === 1 ? 'it' : 'them'} in. Tapping the reminder takes you straight to the box.</p>`,
       onSubmit() {
         choice = 'remind';
+        store.sameAction();
         store.update((st) => {
           st.reminders = st.reminders || [];
           const r = st.reminders.find((x) => x.kind === kind && x.itemId === id);
@@ -112,6 +113,7 @@ export function askAboutBlanks(store, kind, id) {
       },
       onClose(reason) {
         if (choice !== 'blank' || reason !== 'cancel') return;
+        store.sameAction();
         store.update((st) => {
           const it = findItem(st, kind, id);
           if (it) it.blankOk = [...new Set([...(it.blankOk || []), ...fresh])];
@@ -161,9 +163,11 @@ export function answerPaid(store, item, dateKey, answer) {
     fixers.pay?.(store, item, dateKey);
     return;
   }
+  // Rent: "Yes" records only what was still left for that month.
+  const amount = isRunning(item) ? round2(Number(item.amount) - paidSoFar(store.state, item, parseDate(dateKey))) : Number(item.amount);
   store.update((st) => {
     st.transactions.push({
-      id: uid(), type: 'expense', amount: Number(item.amount), date: dateKey, accountId: item.accountId,
+      id: uid(), type: 'expense', amount, date: dateKey, accountId: item.accountId,
       category: item.kind === 'subscription' ? 'subscriptions' : 'bills', source: null, payee: item.name,
       debtId: item.debtId || null, recurringId: item.id, dueDate: dateKey, note: '', toAccountId: null, goalId: null,
       createdAt: new Date().toISOString(),
@@ -171,7 +175,7 @@ export function answerPaid(store, item, dateKey, answer) {
     const r = st.recurring.find((x) => x.id === item.id);
     if (r?.notPaid) r.notPaid = r.notPaid.filter((d) => d !== dateKey);
   });
-  toast(`${item.name} payment of ${money(item.amount)} recorded`);
+  toast(`${item.name} payment of ${money(amount)} recorded`);
 }
 
 export function openPayForm(store, item, dateKey) { fixers.pay?.(store, item, dateKey); }

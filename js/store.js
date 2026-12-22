@@ -146,6 +146,22 @@ try {
 const listeners = new Set();
 let onSaveError = () => {};
 
+// The last action (one step of undo): the data as it was before it, kept on this device only.
+const LAST_KEY = 'budget-app-last-action';
+let newAction = false; // set by a tap or keypress; the next saved change starts a new action
+if (typeof document !== 'undefined') {
+  for (const type of ['click', 'change', 'submit', 'pointerup']) document.addEventListener(type, () => { newAction = true; }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter') newAction = true; }, true);
+}
+function remember(before) {
+  newAction = false;
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ at: new Date().toISOString(), screen: location.hash.replace(/^#\/?/, '').split('?')[0], before }));
+  } catch {
+    localStorage.removeItem(LAST_KEY); // out of space: better no undo than an old one
+  }
+}
+
 function persist() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
@@ -172,9 +188,31 @@ export const store = {
     return state;
   },
 
-  update(fn) {
+  // silent: a change you didn't make yourself, so it isn't "your last action".
+  update(fn, { silent = false } = {}) {
+    const before = newAction && !silent ? JSON.stringify(state) : null;
     fn(state);
     sortNames(state);
+    if (before !== null && before !== JSON.stringify(state)) remember(JSON.parse(before));
+    persist();
+    notify();
+  },
+
+  // Call in a follow-up question ("Always file this here?") so its answer is undone with the action before it.
+  sameAction() {
+    newAction = false;
+  },
+
+  lastAction() {
+    try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return null; }
+  },
+
+  undoLast() {
+    const last = this.lastAction();
+    if (!last) return;
+    localStorage.removeItem(LAST_KEY);
+    newAction = false;
+    state = migrate(last.before);
     persist();
     notify();
   },
@@ -216,12 +254,15 @@ export const store = {
     }
     delete data.app;
     delete data.exportedAt;
+    const before = JSON.parse(JSON.stringify(state));
     state = migrate(data);
+    remember(before);
     persist();
     notify();
   },
 
   reset() {
+    localStorage.removeItem(LAST_KEY); // erased means erased
     state = defaultState();
     persist();
     notify();
