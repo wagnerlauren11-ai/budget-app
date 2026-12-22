@@ -74,6 +74,33 @@ const FIXUPS = [
     },
   },
   {
+    id: 'one-money-page-2026-12',
+    // The work account and savings goals were removed from the app. Transfers already recorded stay.
+    run(st) {
+      const gone = new Set(st.accounts.filter((a) => a.type === 'work').map((a) => a.id));
+      st.accounts = st.accounts.filter((a) => !gone.has(a.id));
+      for (const p of st.projects || []) if (gone.has(p.payAccountId)) Object.assign(p, { payAccountId: null, payFrom: null });
+      st.reminders = (st.reminders || []).filter((r) => r.kind !== 'goal' && !gone.has(r.itemId));
+    },
+  },
+  {
+    id: 'earnings-2026-12',
+    // Time tracking became Earnings: hours that counted toward your goal carry over, and the stopwatch stops.
+    run(st) {
+      const counts = new Set((st.projects || []).filter((p) => p.countsTowardGoal !== false).map((p) => p.id));
+      for (const e of st.timeEntries || []) {
+        const hours = Math.max(0, (Date.parse(e.end) - Date.parse(e.start) - (e.breakMs || 0)) / 3.6e6);
+        const amount = Math.round(hours * (Number(e.rate) || 0) * 100) / 100;
+        if (!counts.has(e.projectId) || !(amount > 0)) continue;
+        const d = new Date(e.start);
+        const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        st.earnings.push({ id: uid(), date, hours, rate: Number(e.rate) || 0, amount, createdAt: new Date().toISOString() });
+      }
+      st.activeTimer = null;
+      st.reminders = (st.reminders || []).filter((r) => r.kind !== 'project');
+    },
+  },
+  {
     id: 'autolink-waiting-2026-12',
     // Imports already waiting in Review get a bill, subscription or debt guess too.
     run(st) {

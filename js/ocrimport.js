@@ -18,7 +18,7 @@ function loadTesseract() {
 }
 
 // Words of the photo grouped into lines, in the same shape the PDF reader makes.
-async function readLines(blob) {
+export async function readLines(blob) {
   const T = await loadTesseract();
   const worker = await T.createWorker('eng', 1, {
     workerPath: `${DIR}worker.min.js`, corePath: DIR, langPath: DIR, gzip: true, cacheMethod: 'none',

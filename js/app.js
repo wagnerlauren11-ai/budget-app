@@ -2,7 +2,7 @@ import { store } from './store.js';
 import { toast } from './utils.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderSettings } from './views/settings.js';
-import { renderTime } from './views/time.js';
+import { renderEarnings } from './views/earnings.js';
 import { renderMoney } from './views/money.js';
 import { renderBills } from './views/bills.js';
 import { renderDebt } from './views/debt.js';
@@ -27,7 +27,7 @@ const ICONS = {
 
 const routes = [
   { path: 'dashboard', label: 'Home', icon: 'home', render: renderDashboard },
-  { path: 'time', label: 'Time', icon: 'time', render: renderTime },
+  { path: 'earnings', label: 'Earnings', icon: 'time', render: renderEarnings },
   { path: 'money', label: 'Money', icon: 'money', render: renderMoney },
   { path: 'bills', label: 'Bills', icon: 'bills', render: renderBills },
   { path: 'debt', label: 'Debt', icon: 'debt', render: renderDebt },
@@ -54,7 +54,7 @@ function renderNav(active) {
       const on = r === active || r.path === active.parent;
       return `
       <a href="#/${r.path}" class="nav-link${on ? ' active' : ''}" ${on ? 'aria-current="page"' : ''}>
-        ${icon(r.icon)}<span>${r.label}</span>${r.path === 'time' && store.state.activeTimer ? '<span class="nav-dot" title="Stopwatch running"></span>' : ''}${r.path === 'money' && store.state.imports.length ? `<span class="nav-count" title="Transactions to review">${store.state.imports.length}</span>` : ''}
+        ${icon(r.icon)}<span>${r.label}</span>${r.path === 'money' && store.state.imports.length ? `<span class="nav-count" title="Transactions to review">${store.state.imports.length}</span>` : ''}
       </a>`;
     }).join('')}
   `;

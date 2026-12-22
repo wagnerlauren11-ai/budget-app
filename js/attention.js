@@ -52,7 +52,7 @@ export function fieldLabel(kind, item, field) {
 // ---------- Opening the exact form ----------
 // Each page registers how to open its own edit form, so this file doesn't import the pages.
 const fixers = {};
-const ROUTES = { account: '#/money/accounts', debt: '#/debt', recurring: '#/bills', project: '#/time', goal: '#/money/savings' };
+const ROUTES = { account: '#/money', debt: '#/debt', recurring: '#/bills', project: '#/earnings' };
 export function registerFixer(kind, open) { fixers[kind] = open; }
 // Open another page's form from here (category, recurring, debt…), e.g. to add one on the spot.
 export function openFixer(kind, ...args) { return fixers[kind]?.(...args); }

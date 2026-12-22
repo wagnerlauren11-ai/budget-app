@@ -1,8 +1,7 @@
 import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
-import { monthNav, progress, tabs, options, ring } from '../ui.js';
-import { planProgress, debtNames } from '../plans.js';
+import { monthNav, progress, options } from '../ui.js';
 import { registerFixer, askAboutBlanks } from '../attention.js';
 import { expenseParts } from '../categorize.js';
 import { netAmount, keptShare, refundedOn, isRefund, isRefundSource, isBorrowed, paidBackOn, incomeParts, isSplitIncome, borrowedAmount } from '../refunds.js';
@@ -14,27 +13,23 @@ import { openBankFiles } from '../bankfiles.js';
 import { inRange, shortDate } from '../dates.js';
 import {
   monthKey, monthRange, shiftMonth, monthLabel, parseDate, balance, startingBalanceFor, creditSummary, cardsByUsed,
-  ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, timeIncome, manualIncome, spendingByCategory, groceryFigures,
-  goalStatus, goalSaved, round2,
+  ACCOUNT_TYPES, budgetRows, budgetFor, setBudget, manualIncome, groceryFigures,
+  round2,
 } from '../finance.js';
 
 const ui = { month: monthKey(new Date()), account: 'all', type: 'all', search: '', txOpen: false, openNotes: new Set() };
 const NOTE_PREVIEW = 40;
-const SUBS = [['activity', 'Activity'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['savings', 'Savings']];
-
+// One page. Review (imported transactions) opens from its banner and has a link back.
 export function renderMoney(main, store, sub) {
   const s = store.state;
-  const n = reviewCount(s);
-  const subs = n || sub === 'review' ? [...SUBS, ['review', n ? `Review (${n})` : 'Review']] : SUBS;
-  const tab = subs.some(([id]) => id === sub) ? sub : 'activity';
-  const body = { activity, accounts, budget, savings, review: renderReview }[tab](s);
+  const tab = sub === 'review' ? 'review' : 'activity';
   main.innerHTML = `
     <header class="page-header page-header-row">
-      <h1>Money</h1>
+      <h1>${tab === 'review' ? 'Review' : 'Money'}</h1>
       <button class="btn" type="button" data-action="add-tx">Add</button>
     </header>
-    ${tabs('money', subs, tab)}
-    ${body}`;
+    ${tab === 'review' ? '<p><a class="btn-link" href="#/money">&#8249; Money</a></p>' : ''}
+    ${tab === 'review' ? renderReview(s) : activity(s)}`;
   bind(main, store, tab);
   if (tab === 'review' && takeScrollToCard()) {
     // Put the review card at the top of the screen; the header is just above if you scroll up.
@@ -135,14 +130,21 @@ function activity(s) {
     if (t.type === 'expense' && inRange(parseDate(t.date), range)) spent += netAmount(s, t);
   }
   spent -= groceryFigures(s, range).credit;
-  const income = manualIncome(s, range) + timeIncome(s, range).total;
+  const income = manualIncome(s, range);
   // Spending by category counts the same way as the Budget tab, so the two always agree.
-  const cats = budgetRows(s, ui.month).filter((r) => r.spent > 0 || r.budget > 0)
+  const rows = budgetRows(s, ui.month);
+  const unused = rows.filter((r) => !(r.spent > 0 || r.budget > 0) && !r.cat.archived).sort((a, b) => a.cat.name.localeCompare(b.cat.name));
+  const cats = rows.filter((r) => r.spent > 0 || r.budget > 0)
     .sort((a, b) => b.spent - a.spent || a.cat.name.localeCompare(b.cat.name));
   const maxCat = Math.max(0, ...cats.map((r) => r.spent));
   const catSpent = cats.reduce((a, r) => a + r.spent, 0);
   const catBudget = cats.reduce((a, r) => a + r.budget, 0);
   const vsBudget = (used, budget) => `<strong${budget && used > budget + 0.005 ? ' class="text-warn"' : ''}>${money(used)} / ${budget ? money(budget) : 'no budget'}</strong>`;
+
+  // Bills, subscriptions and debt budgets fill in from their own pages, so those rows open them.
+  const catTap = (r) => (r.cat.auto && r.cat.auto !== 'savings'
+    ? `data-action="goto-auto" data-auto="${r.cat.auto}"`
+    : `data-action="edit-category" data-id="${r.cat.id}"`);
 
   const months = [];
   for (let i = 5; i >= 0; i--) {
@@ -161,40 +163,45 @@ function activity(s) {
   return `
     <div class="filters">
       ${monthNav(ui.month)}
-      <select id="f-account" aria-label="Account filter">
-        <option value="all">All accounts</option>${options(s.accounts, ui.account)}
-      </select>
       <select id="f-type" aria-label="Type filter">
         ${[['all', 'All types'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([id, l]) => `<option value="${id}" ${ui.type === id ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
-      <input id="f-search" type="search" placeholder="Search" aria-label="Search transactions" value="${escapeHtml(ui.search)}">
     </div>
 
     <div class="stat-grid three">
-      <div class="card stat"><span class="stat-label">Money in</span><span class="stat-value">${money(income)}</span><span class="muted small">Income + job earnings</span></div>
+      <div class="card stat"><span class="stat-label">Money in</span><span class="stat-value">${money(income)}</span><span class="muted small">Deposits counted as income</span></div>
       <div class="card stat"><span class="stat-label">Spent</span><span class="stat-value">${money(spent)}</span><span class="muted small">Expenses</span></div>
       <div class="card stat"><span class="stat-label">Difference</span><span class="stat-value">${income - spent < 0 ? '&minus;' : ''}${money(Math.abs(income - spent))}</span><span class="muted small">${income >= spent ? 'More in than out' : 'More out than in'}</span></div>
     </div>
 
     ${reviewCount(s) ? `<a class="card notice review-banner" href="#/money/review"><span><strong>${reviewCount(s)} imported transaction${reviewCount(s) === 1 ? '' : 's'} to review</strong><span class="muted small block">Check they're in the right categories</span></span><span aria-hidden="true">&#8250;</span></a>` : ''}
 
-    ${cats.length ? `
     <section class="card">
       <h2>Spending by category</h2>
-      <p class="muted small">${monthLabel(ui.month)}</p>
+      <p class="muted small">${monthLabel(ui.month)} · tap a category to set its budget</p>
       <div class="hbar-head hbar-total"><span>Total spent / budget</span>${vsBudget(catSpent, catBudget)}</div>
       <div class="hbar-list">
         ${cats.map((r) => `
-          <div class="hbar">
-            <div class="hbar-head"><span>${escapeHtml(r.cat.name)}</span>${vsBudget(r.spent, r.budget)}</div>
+          <button type="button" class="hbar" ${catTap(r)}>
+            <span class="hbar-head"><span>${escapeHtml(r.cat.name)}</span>${vsBudget(r.spent, r.budget)}</span>
             <span class="hbar-track"><span style="width:${maxCat ? (r.spent / maxCat) * 100 : 0}%"></span></span>
-          </div>`).join('')}
+          </button>`).join('')}
       </div>
-    </section>` : ''}
+      ${unused.length ? `<details class="more-cats"><summary>Other categories (${unused.length})</summary>
+        ${unused.map((r) => `<button type="button" class="hbar" ${catTap(r)}><span class="hbar-head"><span>${escapeHtml(r.cat.name)}</span></span></button>`).join('')}
+      </details>` : ''}
+      <button type="button" class="btn-link small" data-action="add-category">+ Add category</button>
+    </section>
 
     <section class="card">
       <details class="tx-drop"${ui.txOpen ? ' open' : ''}>
         <summary><h2>Transactions</h2></summary>
+        <div class="filters">
+        <select id="f-account" aria-label="Account filter">
+          <option value="all">All accounts</option>${options(s.accounts, ui.account)}
+        </select>
+        <input id="f-search" type="search" placeholder="Search" aria-label="Search transactions" value="${escapeHtml(ui.search)}">
+        </div>
         <div id="tx-list">${txList(s)}</div>
       </details>
       <div class="btn-row tight">
@@ -203,6 +210,9 @@ function activity(s) {
       </div>
     </section>
 
+    ${accountsBox(s)}
+    ${cardsBox(s)}
+
     <section class="card">
       <h2>Spending, last 6 months</h2>
       ${barChart({ buckets: months, format: (v) => money(v), tickFormat: (v) => money(v).replace(/\.00$/, ''), label: 'Spending by month' })}
@@ -210,40 +220,33 @@ function activity(s) {
 }
 
 // ================= Accounts =================
-function accounts(s) {
-  const active = s.accounts.filter((a) => !a.archived);
-  const cash = active.filter((a) => a.type !== 'credit').reduce((a, x) => a + balance(s, x), 0);
-  const credit = creditSummary(s);
-  if (!s.accounts.length) {
-    return `
-      <section class="card">
-        <h2>Accounts</h2>
-        <p class="muted">Add your checking, savings, work account and credit cards. Balances then update automatically as you record expenses, income and transfers.</p>
-        <div class="btn-row"><button class="btn" type="button" data-action="add-account">Add an account</button></div>
-      </section>`;
-  }
-  const group = (type) => {
-    const list = type === 'credit' ? cardsByUsed(s, active) : active.filter((a) => a.type === type);
-    if (!list.length) return '';
-    return `
-      <section class="card">
-        <div class="card-head"><h2>${list.length > 1 ? ({ checking: 'Checking / debit', savings: 'Savings', work: 'Work accounts', credit: 'Credit cards' }[type] || ACCOUNT_TYPES[type]) : ACCOUNT_TYPES[type]}</h2></div>
-        ${list.map((a) => accountRow(s, a)).join('')}
-      </section>`;
-  };
-  const archived = s.accounts.filter((a) => a.archived);
+function accountsBox(s) {
+  const list = s.accounts.filter((a) => !a.archived && a.type !== 'credit').sort((a, b) => a.name.localeCompare(b.name));
+  const archived = s.accounts.filter((a) => a.archived).sort((a, b) => a.name.localeCompare(b.name));
   return `
-    <div class="stat-grid three">
-      <div class="card stat"><span class="stat-label">Cash in accounts</span><span class="stat-value">${money(cash)}</span><span class="muted small">Checking, savings &amp; work</span></div>
-      <div class="card stat"><span class="stat-label">Credit used</span><span class="stat-value">${money(credit.used)}</span><span class="muted small">${credit.limit ? `${Math.round(credit.utilization * 100)}% of ${money(credit.limit)}` : 'Add credit lines to see usage'}</span></div>
-      <div class="card stat"><span class="stat-label">Credit available</span><span class="stat-value">${money(credit.available)}</span><span class="muted small">Across all cards</span></div>
-    </div>
-    <div class="btn-row page-actions">
-      <button class="btn secondary" type="button" data-action="add-account">Add account</button>
-      <button class="btn secondary" type="button" data-action="transfer">Transfer money</button>
-    </div>
-    ${group('checking')}${group('work')}${group('savings')}${group('credit')}
-    ${archived.length ? `<details class="archived card"><summary>Archived accounts (${archived.length})</summary>${archived.map((a) => accountRow(s, a)).join('')}</details>` : ''}`;
+    <section class="card">
+      <h2>Accounts</h2>
+      ${list.map((a) => accountRow(s, a)).join('') || '<p class="muted">Add your checking and savings accounts. Balances then update as you record money.</p>'}
+      ${archived.length ? `<details class="archived"><summary>Archived accounts (${archived.length})</summary>${archived.map((a) => accountRow(s, a)).join('')}</details>` : ''}
+      <div class="btn-row tight">
+        <button class="btn secondary small-btn" type="button" data-action="add-account">Add account</button>
+        <button class="btn secondary small-btn" type="button" data-action="transfer">Transfer money</button>
+      </div>
+    </section>`;
+}
+
+function cardsBox(s) {
+  const list = cardsByUsed(s, s.accounts.filter((a) => !a.archived));
+  if (!list.length) return '';
+  const credit = creditSummary(s);
+  return `
+    <section class="card">
+      <div class="card-head">
+        <h2>Credit cards</h2>
+        <span class="card-total"><span class="muted small">Total used / credit line</span><strong>${money(credit.used)} / ${money(credit.limit)}</strong></span>
+      </div>
+      ${list.map((a) => accountRow(s, a)).join('')}
+    </section>`;
 }
 
 function utilTone(u) {
@@ -274,11 +277,10 @@ function accountRow(s, a) {
       <button type="button" class="entry-row" data-action="edit-account" data-id="${a.id}">
         <span class="entry-main">
           <span class="entry-title">${escapeHtml(a.name)}</span>
-          <span class="entry-sub muted">${a.type === 'work' ? 'Waiting to transfer' : ACCOUNT_TYPES[a.type]}</span>
+          <span class="entry-sub muted">${ACCOUNT_TYPES[a.type] || ''}</span>
         </span>
         <span class="entry-nums"><span>${bal < 0 ? '&minus;' : ''}${money(Math.abs(bal))}</span></span>
       </button>
-      ${a.type === 'work' && bal > 0 ? `<button type="button" class="btn secondary small-btn" data-action="transfer-from" data-id="${a.id}">Transfer</button>` : ''}
     </div>`;
 }
 
@@ -291,9 +293,8 @@ export function ordinal(n) {
 export function accountDialog(store, a, defaults = {}) {
   const s = store.state;
   const hasTx = a && s.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
-  const linked = a && s.projects.some((p) => p.payAccountId === a.id);
   let extra = '';
-  if (a && (hasTx || linked)) extra = `<button type="button" class="btn danger" data-archive>${a.archived ? 'Restore' : 'Archive'}</button>`;
+  if (a && hasTx) extra = `<button type="button" class="btn danger" data-archive>${a.archived ? 'Restore' : 'Archive'}</button>`;
   else if (a) extra = '<button type="button" class="btn danger" data-delete>Delete</button>';
   const type = a?.type || defaults.type || 'checking';
   openDialog({
@@ -377,139 +378,7 @@ export function accountDialog(store, a, defaults = {}) {
   });
 }
 
-// ================= Budget =================
-function budgetTone(r) {
-  if (!r.budget) return r.spent ? 'neutral' : 'neutral';
-  const pct = r.spent / r.budget;
-  return pct > 1 ? 'over' : pct >= 0.9 ? 'warn' : 'ok';
-}
-
-function budgetStatus(r) {
-  if (!r.budget) return r.spent ? `${money(r.spent)} spent · no budget` : 'No budget set';
-  const left = r.budget - r.spent;
-  if (left < -0.005) return `<span class="text-over"><span aria-hidden="true">!</span> Over by ${money(-left)}</span>`;
-  if (r.spent / r.budget >= 0.9) return `<span class="text-warn">Almost used · ${money(left)} left</span>`;
-  return `${money(left)} left`;
-}
-
-const AUTO_NOTE = {
-  bills: 'From your bills', subscriptions: 'From your subscriptions', debt: 'Minimum payments on debts', savings: 'Transfers to savings',
-};
-
-function monthSummary(s, mKey) {
-  const r = monthRange(mKey);
-  const spentBy = spendingByCategory(s, r);
-  const income = manualIncome(s, r) + timeIncome(s, r).total;
-  const debt = spentBy.debt || 0;
-  const saved = spentBy.savings || 0;
-  const expenses = Object.entries(spentBy).filter(([k]) => k !== 'debt' && k !== 'savings').reduce((a, [, v]) => a + v, 0);
-  return { income: round2(income), expenses: round2(expenses), debt: round2(debt), saved: round2(saved), net: round2(income - expenses - debt - saved) };
-}
-
-// One ring per running payoff plan: how much is left to pay this month to hit its monthly goal.
-function debtGoals(s, mKey) {
-  const plans = s.debtPlans || [];
-  if (!plans.length) {
-    return `
-    <section class="card">
-      <h2>Debt payoff goal</h2>
-      <p class="muted">Make a plan on the <a href="#/debt">Debt page</a> and tap <strong>Save plan</strong>. Its monthly goal shows here with how much is left to pay.</p>
-    </section>`;
-  }
-  const month = monthLabel(mKey, { month: 'long' });
-  return `
-    <section class="card">
-      <div class="card-head"><h2>Debt payoff goal${plans.length > 1 ? 's' : ''}</h2><a class="btn-link" href="#/debt">Manage plans</a></div>
-      <div class="plan-list">
-        ${plans.map((p) => {
-          const g = planProgress(s, p, mKey);
-          return `
-            <div class="plan-card${g.reached ? ' reached' : ''}">
-              ${ring(g.target ? g.paid / g.target : 0, {
-                big: g.reached ? 'Goal Reached!' : money(g.left),
-                small: g.reached ? `${money(g.paid)} paid` : `left of ${money(g.target)}`,
-                done: g.reached, label: `${p.name}: ${money(g.paid)} of ${money(g.target)} paid`,
-              })}
-              <div class="plan-info">
-                <h3>${escapeHtml(p.name)}</h3>
-                ${g.reached
-                  ? `<span class="plan-cheer">Goal Reached! &#127881;</span>
-                     <span class="small">You paid ${money(g.paid)} toward your debt in ${month}. That's real progress. Keep it up!</span>`
-                  : g.target
-                    ? `<span class="small">Pay <strong>${money(g.left)}</strong> more in ${month} to reach your ${money(g.target)} goal.</span>`
-                    : '<span class="small muted">Nothing left owed on this plan.</span>'}
-                <span class="muted small">${money(g.paid)} paid so far · ${escapeHtml(debtNames(s, p.debtIds).join(', '))}</span>
-              </div>
-            </div>`;
-        }).join('')}
-      </div>
-      <p class="muted small">Card payments (transfers to a card) and payments marked for a debt count toward the goal.</p>
-    </section>`;
-}
-
-function budget(s) {
-  const rows = budgetRows(s, ui.month);
-  const regular = rows.filter((r) => !r.cat.auto);
-  const auto = rows.filter((r) => r.cat.auto);
-  const totalBudget = regular.reduce((a, r) => a + r.budget, 0);
-  const totalSpent = regular.reduce((a, r) => a + r.spent, 0);
-  const sum = monthSummary(s, ui.month);
-  const prev = monthSummary(s, shiftMonth(ui.month, -1));
-  const delta = (a, b) => {
-    if (!b) return '';
-    const d = a - b;
-    return `<span class="muted small block">${d >= 0 ? '&#9650;' : '&#9660;'} ${money(Math.abs(d))} vs last month</span>`;
-  };
-  const row = (r) => `
-    <button type="button" class="entry-row stacked" data-action="${r.cat.auto && r.cat.auto !== 'savings' ? 'goto-auto' : 'edit-category'}" data-id="${r.cat.id}" data-auto="${r.cat.auto || ''}">
-      <span class="row-line">
-        <span class="entry-main">
-          <span class="entry-title">${escapeHtml(r.cat.name)}${r.cat.archived ? ' <span class="muted">(archived)</span>' : ''}</span>
-          <span class="entry-sub muted">${r.cat.auto ? AUTO_NOTE[r.cat.auto] : ''}</span>
-        </span>
-        <span class="entry-nums"><span>${money(r.spent)}</span><span class="muted small">of ${money(r.budget)}</span></span>
-      </span>
-      ${progress(r.budget ? r.spent / r.budget : 0, budgetTone(r), `${r.cat.name} budget used`)}
-      <span class="small muted">${budgetStatus(r)}</span>
-    </button>`;
-  return `
-    <div class="filters">${monthNav(ui.month)}</div>
-
-    <section class="card">
-      <h2>Monthly summary</h2>
-      <p class="muted small">${monthLabel(ui.month)}</p>
-      <table class="table summary-table">
-        <tbody>
-          <tr><th scope="row">Income &amp; earnings</th><td class="num">${money(sum.income)}${delta(sum.income, prev.income)}</td></tr>
-          <tr><th scope="row">Expenses</th><td class="num">${money(sum.expenses)}${delta(sum.expenses, prev.expenses)}</td></tr>
-          <tr><th scope="row">Debt payments</th><td class="num">${money(sum.debt)}${delta(sum.debt, prev.debt)}</td></tr>
-          <tr><th scope="row">Moved to savings</th><td class="num">${money(sum.saved)}${delta(sum.saved, prev.saved)}</td></tr>
-        </tbody>
-        <tfoot><tr><th scope="row">Left over</th><td class="num">${sum.net < 0 ? '&minus;' : ''}${money(Math.abs(sum.net))}</td></tr></tfoot>
-      </table>
-    </section>
-
-    ${debtGoals(s, ui.month)}
-
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <h2>Spending budget</h2>
-          <p class="muted small">${money(totalSpent)} spent of ${money(totalBudget)} budgeted</p>
-        </div>
-        <button class="btn secondary" type="button" data-action="add-category">Add category</button>
-      </div>
-      ${progress(totalBudget ? totalSpent / totalBudget : 0, totalSpent > totalBudget && totalBudget ? 'over' : 'ok', 'Total budget used')}
-      <div class="budget-rows">${regular.map(row).join('')}</div>
-    </section>
-
-    <section class="card">
-      <h2>Bills, debts &amp; savings</h2>
-      <p class="muted small">These fill in automatically from their own sections. Tap Savings to set a savings budget.</p>
-      <div class="budget-rows">${auto.map(row).join('')}</div>
-    </section>`;
-}
-
+// ================= Categories =================
 function categoryDialog(store, cat, { onSaved } = {}) {
   const s = store.state;
   const used = cat && s.transactions.some((t) => expenseParts(t).some((p) => p.category === cat.id));
@@ -566,113 +435,6 @@ function categoryDialog(store, cat, { onSaved } = {}) {
   });
 }
 
-// ================= Savings goals =================
-function savings(s) {
-  const goals = s.savingsGoals;
-  const hasSavingsAcct = s.accounts.some((a) => a.type === 'savings' && !a.archived);
-  return `
-    <div class="btn-row page-actions">
-      <button class="btn secondary" type="button" data-action="add-goal">Add savings goal</button>
-    </div>
-    ${goals.length ? goals.map((g) => {
-      const st = goalStatus(s, g);
-      return `
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>${escapeHtml(g.name)}</h2>
-              <p class="muted small">${g.targetDate ? `Target ${parseDate(g.targetDate).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}` : 'No target date'}</p>
-            </div>
-            <button class="btn secondary" type="button" data-action="edit-goal" data-id="${g.id}">Edit</button>
-          </div>
-          <div class="goal-figures"><span class="goal-big">${money(st.saved)}</span><span class="muted">of ${money(st.target)}</span></div>
-          ${progress(st.pct, st.done ? 'ok' : st.onTrack ? 'ok' : 'warn', `${g.name} progress`)}
-          <p class="small goal-note">
-            ${st.done ? '<strong>&#10003; Goal reached!</strong>'
-              : `${money(st.left)} to go${st.perMonth != null ? ` · save <strong>${money(st.perMonth)}/month</strong> to finish on time` : ''}${st.onTrack ? '' : ' · <span class="text-warn">&#9888; Behind schedule</span>'}`}
-          </p>
-          <div class="btn-row">
-            <button class="btn" type="button" data-action="contribute" data-id="${g.id}">${hasSavingsAcct ? 'Move money to savings' : 'Add to saved amount'}</button>
-          </div>
-        </section>`;
-    }).join('') : `
-      <section class="card">
-        <h2>Savings goals</h2>
-        <p class="muted">Add a goal with a target amount and date. The app shows how much to save each month and warns you if you fall behind.</p>
-      </section>`}
-    ${!hasSavingsAcct && goals.length ? '<p class="muted small">Tip: add your savings account under Accounts, then moving money there counts toward these goals automatically.</p>' : ''}`;
-}
-
-function goalDialog(store, g) {
-  const s = store.state;
-  const savingsAccts = s.accounts.filter((a) => a.type === 'savings' && !a.archived);
-  openDialog({
-    title: g ? 'Edit savings goal' : 'New savings goal',
-    submitLabel: g ? 'Save' : 'Add goal',
-    extraButtons: g ? '<button type="button" class="btn danger" data-delete>Delete</button>' : '',
-    body: `
-      <label class="field">Goal name<input name="name" required maxlength="40" value="${escapeHtml(g?.name || '')}" placeholder="e.g. Emergency money"></label>
-      <div class="form-grid tight two">
-        <label class="field">Target amount<input name="target" type="number" inputmode="decimal" min="0" step="0.01" value="${g?.target ?? ''}" placeholder="0.00"></label>
-        <label class="field">Target date<input name="targetDate" type="date" value="${escapeHtml(g?.targetDate || '')}"></label>
-      </div>
-      <label class="field">Saved so far<input name="saved" type="number" inputmode="decimal" min="0" step="0.01" value="${g && goalSaved(s, g) ? goalSaved(s, g) : ''}" placeholder="0.00"></label>
-      ${savingsAccts.length ? `<label class="field">Kept in<select name="accountId">${options(savingsAccts, g?.accountId || savingsAccts[0].id)}</select></label>` : ''}`,
-    onOpen(form, close) {
-      form.querySelector('[data-delete]')?.addEventListener('click', () => {
-        if (!confirm(`Delete the goal "${g.name}"? Your money and transfers stay as they are.`)) return;
-        close();
-        store.update((st) => {
-          st.savingsGoals = st.savingsGoals.filter((x) => x.id !== g.id);
-          st.transactions.forEach((t) => { if (t.goalId === g.id) t.goalId = null; });
-        });
-      });
-    },
-    onSubmit(form) {
-      const el = form.elements;
-      const name = el.name.value.trim();
-      if (!name) return 'Enter a goal name.';
-      const saved = Number(el.saved.value) || 0;
-      const data = { name, target: Number(el.target.value) || 0, targetDate: el.targetDate.value || null, accountId: el.accountId?.value || null };
-      const goalId = g?.id || uid();
-      store.update((st) => {
-        let goal = g && st.savingsGoals.find((x) => x.id === g.id);
-        if (!goal) {
-          goal = { id: goalId, createdAt: new Date().toISOString(), startingSaved: 0 };
-          st.savingsGoals.push(goal);
-        }
-        Object.assign(goal, data);
-        goal.startingSaved = round2(saved - (goalSaved(st, goal) - (goal.startingSaved || 0)));
-      });
-      toast('Goal saved');
-      askAboutBlanks(store, 'goal', goalId);
-      return undefined;
-    },
-  });
-}
-
-function contribute(store, g) {
-  const s = store.state;
-  const savingsAcct = s.accounts.find((a) => a.id === g.accountId) || s.accounts.find((a) => a.type === 'savings' && !a.archived);
-  if (savingsAcct) {
-    const from = s.accounts.find((a) => a.type === 'checking' && !a.archived);
-    openTransactionDialog(store, { preset: { type: 'transfer', toAccountId: savingsAcct.id, accountId: from?.id, goalId: g.id }, title: `Save toward ${g.name}` });
-    return;
-  }
-  openDialog({
-    title: `Add to ${g.name}`,
-    submitLabel: 'Add',
-    body: '<label class="field">Amount<input name="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>',
-    onSubmit(form) {
-      const amt = Number(form.elements.amount.value);
-      if (!(amt > 0)) return 'Enter an amount greater than 0.';
-      store.update((st) => { st.savingsGoals.find((x) => x.id === g.id).startingSaved = round2((Number(g.startingSaved) || 0) + amt); });
-      toast(`Added ${money(amt)}`);
-      return undefined;
-    },
-  });
-}
-
 // ================= Events =================
 function bind(main, store, tab) {
   const rerender = () => renderMoney(main, store, tab);
@@ -702,19 +464,11 @@ function bind(main, store, tab) {
       case 'add-account': return accountDialog(store);
       case 'edit-account': return accountDialog(store, s.accounts.find((a) => a.id === id));
       case 'transfer': return openTransactionDialog(store, { preset: { type: 'transfer' } });
-      case 'transfer-from': {
-        const a = s.accounts.find((x) => x.id === id);
-        const to = s.accounts.find((x) => x.type === 'checking' && !x.archived);
-        return openTransactionDialog(store, { preset: { type: 'transfer', accountId: id, toAccountId: to?.id, amount: Math.max(0, balance(s, a)) }, title: `Transfer from ${a.name}` });
-      }
       case 'add-category': return categoryDialog(store);
       case 'edit-category': return categoryDialog(store, s.categories.find((c) => c.id === id));
       case 'goto-auto':
         location.hash = btn.dataset.auto === 'debt' ? '#/debt' : '#/bills';
         return undefined;
-      case 'add-goal': return goalDialog(store);
-      case 'edit-goal': return goalDialog(store, s.savingsGoals.find((g) => g.id === id));
-      case 'contribute': return contribute(store, s.savingsGoals.find((g) => g.id === id));
       default: return undefined;
     }
   };
@@ -730,11 +484,9 @@ function bind(main, store, tab) {
     if (ev.target.id === 'f-search') {
       ui.search = ev.target.value;
       main.querySelector('#tx-list').innerHTML = txList(store.state);
-      if (ui.search) main.querySelector('.tx-drop').open = true; // show what the search found
     }
   };
 }
 
 registerFixer('account', accountDialog);
 registerFixer('category', categoryDialog);
-registerFixer('goal', goalDialog);

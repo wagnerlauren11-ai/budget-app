@@ -9,17 +9,14 @@ export function renderMore(main, store) {
   const itemNotes = [
     ...s.recurring.filter((x) => x.note).map((x) => ({ where: 'Bills', name: x.name, note: x.note, href: '#/bills' })),
     ...s.debts.filter((x) => x.note).map((x) => ({ where: 'Debt', name: x.name, note: x.note, href: '#/debt' })),
-    ...s.accounts.filter((x) => x.note).map((x) => ({ where: 'Accounts', name: x.name, note: x.note, href: '#/money/accounts' })),
+    ...s.accounts.filter((x) => x.note).map((x) => ({ where: 'Accounts', name: x.name, note: x.note, href: '#/money' })),
     ...s.transactions.filter((x) => x.note).slice(-30).reverse().map((x) => ({ where: 'Transaction', name: `${x.payee || 'Transaction'} · ${x.date}`, note: x.note, href: '#/money' })),
-    ...s.timeEntries.filter((x) => x.note).slice(-30).reverse().map((x) => ({ where: 'Time', name: s.projects.find((p) => p.id === x.projectId)?.name || 'Time entry', note: x.note, href: '#/time' })),
   ];
 
   main.innerHTML = `
     <header class="page-header"><h1>More</h1></header>
 
     <nav class="card link-list" aria-label="More sections">
-      <a href="#/money/savings" class="entry-row"><span class="entry-main"><span class="entry-title">Savings goals</span><span class="entry-sub muted">Add and track goals</span></span><span aria-hidden="true">&#8250;</span></a>
-      <a href="#/money/budget" class="entry-row"><span class="entry-main"><span class="entry-title">Budget</span><span class="entry-sub muted">Spending budgets and monthly summary</span></span><span aria-hidden="true">&#8250;</span></a>
       <a href="#/settings" class="entry-row"><span class="entry-main"><span class="entry-title">Settings</span><span class="entry-sub muted">Week start, transfer day, income sources, backup</span></span><span aria-hidden="true">&#8250;</span></a>
     </nav>
 

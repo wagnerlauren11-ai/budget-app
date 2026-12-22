@@ -1,7 +1,7 @@
 // Offline support. Network first, so updates you push to GitHub show up right away;
 // falls back to the saved copy when there is no connection.
 // Bump CACHE when adding new files so offline first-launch includes them.
-const CACHE = 'budget-v3.40'; // match APP_VERSION in js/version.js
+const CACHE = 'budget-v3.41'; // match APP_VERSION in js/version.js
 const ASSETS = [
   './',
   'index.html',
@@ -11,10 +11,10 @@ const ASSETS = [
   'js/store.js',
   'js/utils.js',
   'js/dates.js',
-  'js/timecalc.js',
+  'js/earnings.js',
   'js/dialog.js',
   'js/charts.js',
-  'js/views/time.js',
+  'js/views/earnings.js',
   'js/finance.js',
   'js/ui.js',
   'js/version.js',

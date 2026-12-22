@@ -19,7 +19,6 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
   const accountOpts = accounts.map((a) => ({ id: a.id, name: `${a.name} · ${a.type === 'credit' ? `${money(balance(s, a))} used` : money(balance(s, a))}` }));
   const cats = s.categories.filter((c) => !c.archived || c.id === v.category);
   const debts = s.debts.filter((d) => !d.archived || d.id === v.debtId);
-  const goals = s.savingsGoals;
   const payees = [...new Set(s.transactions.map((t) => t.payee).filter(Boolean))].slice(-200);
   const lastAccount = s.transactions.length ? s.transactions[s.transactions.length - 1].accountId : '';
   if (!tx && !preset.accountId) v.accountId = accounts.some((a) => a.id === lastAccount) ? lastAccount : (accounts.find((a) => a.type === 'checking')?.id || '');
@@ -45,10 +44,6 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
       <label class="field" data-show="transfer">To account
         <select name="toAccountId">${options(accountOpts, v.toAccountId || '', { empty: 'Choose account' })}</select>
       </label>
-      ${goals.length ? `
-      <label class="field" data-show="transfer" data-goal>Toward savings goal
-        <select name="goalId">${options(goals, v.goalId || '', { empty: 'None' })}</select>
-      </label>` : ''}
       <label class="field" data-show="expense">Category
         <select name="category">${options(cats, v.category || 'other')}<option value="__new">+ Add new category…</option></select>
       </label>
@@ -142,12 +137,6 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         form.querySelector('[data-label-from]').textContent = type === 'transfer' ? 'From account' : type === 'income' ? 'Into account' : 'Paid with';
         const debtRow = form.querySelector('[data-debt]');
         if (debtRow) debtRow.hidden = type !== 'expense' || !(el.category.value === 'debt' || el.category.value === 'bills' || el.debtId.value);
-        const goalRow = form.querySelector('[data-goal]');
-        if (goalRow && type === 'transfer') {
-          const to = s.accounts.find((a) => a.id === el.toAccountId.value);
-          const from = s.accounts.find((a) => a.id === el.accountId.value);
-          goalRow.hidden = !(to?.type === 'savings' || from?.type === 'savings');
-        }
       };
       form.querySelectorAll('input[name="type"]').forEach((r) => r.addEventListener('change', sync));
       el.category?.addEventListener('change', sync);
@@ -238,7 +227,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         source: type === 'income' && el.source.value !== '__new' ? el.source.value || null : null,
         toAccountId: type === 'transfer' ? el.toAccountId.value || null : null,
         debtId: type === 'expense' && el.debtId && !form.querySelector('[data-debt]').hidden ? el.debtId.value || null : (type === 'expense' ? v.debtId || null : null),
-        goalId: type === 'transfer' && el.goalId && !form.querySelector('[data-goal]').hidden ? el.goalId.value || null : null,
+        goalId: tx?.goalId || null,
         refundOf: type === 'income' && isRefundSource(store.state, el.source.value) ? el.refundOf.value || null : null,
         paybackOf: type === 'expense' && isPaybackCategory(store.state, el.category.value) ? el.paybackOf.value || null : null,
         recurringId: null,

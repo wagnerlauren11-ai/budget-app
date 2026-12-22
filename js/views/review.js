@@ -133,7 +133,7 @@ export function renderReview(s) {
         <span class="review-done-icon" aria-hidden="true">&#10003;</span>
         <h2>All caught up</h2>
         <p class="muted">Every imported transaction has been checked. New imports show up here.</p>
-        <div class="btn-row"><a class="btn secondary" href="#/money/activity">See transactions</a></div>
+        <div class="btn-row"><a class="btn secondary" href="#/money">See transactions</a></div>
         ${filesLink}
       </section>`;
   }
