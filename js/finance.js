@@ -3,7 +3,7 @@ import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
 import { countsAsIncome, isGroceryMoneySource, keptShare, incomeParts } from './refunds.js';
 import { totals } from './earnings.js';
-import { planTarget } from './plans.js';
+import { planTarget, paidToward } from './plans.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -339,7 +339,15 @@ export function goalTiers(s, mKey) {
     .filter((o) => debts.has(o.item.debtId)).reduce((a, o) => a + (Number(o.item.amount) || 0), 0);
   const inBudget = payDown ? rows.filter((r) => r.cat.auto === 'debt').reduce((a, r) => a + r.budget, 0) + linked : 0;
   const second = round2(budget + Math.max(0, payDown - inBudget));
-  return { budget, payDown, amounts: [budget, second, round2(second + EXTRA_TIER)] };
+  // What actually went to the planned debts this month. Money spent elsewhere doesn't count.
+  const paid = round2([...debts].reduce((a, id) => a + paidToward(s, id, monthRange(mKey)), 0));
+  return { budget, payDown, paid, amounts: [budget, second, round2(second + EXTRA_TIER)] };
+}
+
+// How much is still missing for each tier. Tiers 2 and 3 also wait until the pay-down goal is really paid.
+export function tierLeft(tiers, earned) {
+  const unpaid = Math.max(0, tiers.payDown - tiers.paid);
+  return tiers.amounts.map((a, i) => round2(Math.max(0, a - earned, i ? unpaid : 0)));
 }
 
 /*
