@@ -725,6 +725,8 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .running { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; margin: 6px 0; }
 .running > div { display: flex; justify-content: space-between; gap: 8px; }
 .running p { margin: 0; }
+.running > .running-list { flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 6px; }
+.running-list > div { display: flex; justify-content: space-between; gap: 8px; }
 .reviewed-list .entry-row[hidden] { display: none; }
 [data-reviewed-search] { width: 100%; margin-bottom: 12px; }
 .reviewed-sorts .seg { min-width: 0; padding: 6px 4px; font-size: 0.8125rem; line-height: 1.2; }
