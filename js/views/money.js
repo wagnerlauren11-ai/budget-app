@@ -163,9 +163,6 @@ function activity(s) {
   return `
     <div class="filters">
       ${monthNav(ui.month)}
-      <select id="f-type" aria-label="Type filter">
-        ${[['all', 'All types'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([id, l]) => `<option value="${id}" ${ui.type === id ? 'selected' : ''}>${l}</option>`).join('')}
-      </select>
     </div>
 
     <div class="stat-grid three">
@@ -193,18 +190,21 @@ function activity(s) {
       <button type="button" class="btn-link small" data-action="add-category">+ Add category</button>
     </section>
 
-    <section class="card">
+    <section class="card tx-card">
       <details class="tx-drop"${ui.txOpen ? ' open' : ''}>
         <summary><h2>Transactions</h2></summary>
         <div class="filters">
         <select id="f-account" aria-label="Account filter">
           <option value="all">All accounts</option>${options(s.accounts, ui.account)}
         </select>
+        <select id="f-type" aria-label="Type filter">
+          ${[['all', 'All types'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers']].map(([id, l]) => `<option value="${id}" ${ui.type === id ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
         <input id="f-search" type="search" placeholder="Search" aria-label="Search transactions" value="${escapeHtml(ui.search)}">
         </div>
         <div id="tx-list">${txList(s)}</div>
       </details>
-      <div class="btn-row tight">
+      <div class="btn-row tight tx-tools">
         <button class="btn secondary small-btn" type="button" data-action="bank-files">Bank files</button>
         <button class="btn secondary small-btn" type="button" data-action="import-csv">Import bank file</button>
       </div>

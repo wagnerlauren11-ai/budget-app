@@ -17,7 +17,7 @@ import { versionLabel } from './version.js';
 
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
-  time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  earnings: '<path d="M12 2v20M17 6H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>',
   money: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
   bills: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
   debt: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
@@ -27,7 +27,7 @@ const ICONS = {
 
 const routes = [
   { path: 'dashboard', label: 'Home', icon: 'home', render: renderDashboard },
-  { path: 'earnings', label: 'Earnings', icon: 'time', render: renderEarnings },
+  { path: 'earnings', label: 'Earnings', icon: 'earnings', render: renderEarnings },
   { path: 'money', label: 'Money', icon: 'money', render: renderMoney },
   { path: 'bills', label: 'Bills', icon: 'bills', render: renderBills },
   { path: 'debt', label: 'Debt', icon: 'debt', render: renderDebt },
