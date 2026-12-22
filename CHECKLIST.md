@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.33
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.34
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.34 (pull request merged)
+- [x] Review one at a time: a **Reviewed** button at the top lists what you've checked, with search, sorting (date, A–Z, category, deposit/withdrawal) and **Back to where I left off**
+- [x] Version 3.34
 - [x] Publish version 3.33 (pull request merged)
 - [x] The **version and update time** line shows at the bottom of every page, as it did on Home
 - [x] Review's **Edit** screen has a **Delete** button to remove a transaction before it's uploaded
