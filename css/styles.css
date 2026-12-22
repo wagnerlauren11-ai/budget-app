@@ -334,6 +334,12 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .nav-link:focus-v
 .tx-card .tx-drop:not([open]) + .tx-tools { display: none; }
 .tx-card .tx-tools { position: absolute; top: 14px; right: 12px; margin: 0; flex-wrap: nowrap; gap: 6px; }
 .tx-card .tx-drop[open] summary { margin-bottom: 16px; }
+/* Earnings: Manual entry sits on the Entries heading line; long lists of totals scroll. */
+.earn-list { position: relative; }
+.earn-list .tx-drop summary h2 { margin: 0; }
+.earn-list .earn-add { position: absolute; top: 14px; right: 12px; margin: 0; }
+.earn-list .tx-drop[open] summary { margin-bottom: 16px; }
+.earn-totals { max-height: 340px; overflow-y: auto; }
 @media (max-width: 520px) {
   .tx-card .tx-drop summary h2 { font-size: 1rem; }
   .tx-card .tx-tools { top: 18px; right: 10px; gap: 4px; }

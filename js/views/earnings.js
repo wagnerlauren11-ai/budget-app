@@ -10,7 +10,7 @@ import { fmtHours, entryKey, parseEarnings } from '../earnings.js';
 import { readLines } from '../ocrimport.js';
 
 // View state that doesn't need saving.
-const ui = { best: 'week', listOpen: false, reading: false };
+const ui = { best: 'week', span: 'week', listOpen: false, reading: false };
 
 // ---------- Monthly earnings goal ----------
 const fmtRange = (w) => {
@@ -30,9 +30,9 @@ function tiersCard(plan, mKey) {
         const done = amount > 0 && plan.earned >= amount - 0.005;
         return `
         <div class="tier">
-          <div class="goal-month-row"><span>Tier ${i + 1} · ${TIER_NAMES[i]}${done ? ' &#10003;' : ''}</span><strong>${money(amount)}</strong></div>
+          <div class="goal-month-row"><span>Tier ${i + 1} · ${TIER_NAMES[i]}${done ? ' &#10003;' : ''}</span><strong>${done ? 'Reached' : amount ? `${money(amount - plan.earned)} to go` : '—'}</strong></div>
           ${progress(amount ? plan.earned / amount : 0, done ? 'ok' : 'neutral', `Tier ${i + 1} progress`)}
-          <div class="muted small">${done ? 'Reached' : amount ? `${money(amount - plan.earned)} to go` : 'No budget set yet'}</div>
+          <div class="muted small">${amount ? `${money(amount)} needed` : 'No budget set yet'}</div>
         </div>`;
       }).join('')}
       ${plan.tiers.budget ? '' : '<p class="muted small">Set category budgets on <a href="#/money">Money</a> to fill in the tiers.</p>'}
@@ -76,12 +76,12 @@ function goalCard(s) {
 }
 
 // ---------- Averages and high score ----------
-// Everything added up by week or month.
+// Everything added up by week, month or year.
 function periods(s, which) {
   const map = new Map();
   for (const e of s.earnings) {
     const d = D.fromInputs(e.date);
-    const start = which === 'week' ? D.startOfWeek(d, s.settings.weekStart) : new Date(d.getFullYear(), d.getMonth(), 1);
+    const start = which === 'week' ? D.startOfWeek(d, s.settings.weekStart) : new Date(d.getFullYear(), which === 'month' ? d.getMonth() : 0, 1);
     const key = D.dayKey(start);
     const p = map.get(key) || { start, hours: 0, earned: 0 };
     p.hours += Number(e.hours) || 0;
@@ -102,10 +102,37 @@ function averagesCard(s) {
     </div>`;
 }
 
+const periodName = (which, start) => (which === 'week' ? `Week of ${D.shortDate(start)}`
+  : which === 'month' ? start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : String(start.getFullYear()));
+
+const spanButtons = (label, action, current, options) => `
+  <div class="segmented" role="group" aria-label="${label}">
+    ${options.map(([id, l]) => `<button type="button" class="seg${current === id ? ' active' : ''}" aria-pressed="${current === id}" data-action="${action}" data-span="${id}">${l}</button>`).join('')}
+  </div>`;
+
+// Hours and earnings for every week, month or year, newest first.
+function totalsCard(s) {
+  const list = periods(s, ui.span).sort((a, b) => b.start - a.start);
+  return `
+    <section class="card">
+      <div class="card-head">
+        <h2>Hours and earnings</h2>
+        ${spanButtons('Totals by', 'span', ui.span, [['week', 'Week'], ['month', 'Month'], ['year', 'Year']])}
+      </div>
+      ${list.length ? `
+        <div class="earn-totals">
+          <table class="table">
+            <thead><tr><th scope="col">${ui.span === 'week' ? 'Week' : ui.span === 'month' ? 'Month' : 'Year'}</th><th scope="col" class="num">Hours</th><th scope="col" class="num">Earned</th></tr></thead>
+            <tbody>${list.map((p) => `<tr><td>${periodName(ui.span, p.start)}</td><td class="num">${fmtHours(p.hours)}</td><td class="num">${money(p.earned)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>` : '<p class="muted">Nothing yet.</p>'}
+    </section>`;
+}
+
 function bestCard(s) {
   const list = periods(s, ui.best);
   const top = (field) => list.reduce((a, p) => (!a || p[field] > a[field] ? p : a), null);
-  const when = (p) => (ui.best === 'week' ? `Week of ${D.shortDate(p.start)}` : p.start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }));
+  const when = (p) => periodName(ui.best, p.start);
   const row = (label, p, value) => `
     <div class="split-total"><span>${label}<span class="muted small block">${p ? when(p) : 'Nothing yet'}</span></span><strong>${value}</strong></div>`;
   const hours = top('hours');
@@ -114,9 +141,7 @@ function bestCard(s) {
     <section class="card">
       <div class="card-head">
         <h2>High score</h2>
-        <div class="segmented" role="group" aria-label="High score by">
-          ${[['week', 'Weekly'], ['month', 'Monthly']].map(([id, l]) => `<button type="button" class="seg${ui.best === id ? ' active' : ''}" aria-pressed="${ui.best === id}" data-action="best" data-best="${id}">${l}</button>`).join('')}
-        </div>
+        ${spanButtons('High score by', 'best', ui.best, [['week', 'Weekly'], ['month', 'Monthly']])}
       </div>
       ${row('Most hours worked', hours, fmtHours(hours?.hours || 0))}
       ${row('Most income made', earned, money(earned?.earned || 0))}
@@ -136,7 +161,8 @@ export function renderEarnings(main, store) {
     ${goalCard(s)}
     ${averagesCard(s)}
     ${bestCard(s)}
-    <section class="card">
+    ${totalsCard(s)}
+    <section class="card earn-list">
       <details class="tx-drop"${ui.listOpen ? ' open' : ''}>
         <summary><h2>Entries (${list.length})</h2></summary>
         ${list.map((e) => `
@@ -145,7 +171,7 @@ export function renderEarnings(main, store) {
             <span class="entry-nums"><span>${money(e.amount)}</span></span>
           </button>`).join('') || '<p class="muted">Nothing yet. Upload a picture of your earnings.</p>'}
       </details>
-      <button type="button" class="btn-link small" data-action="add-earning">+ Add by hand</button>
+      <button type="button" class="btn small earn-add" data-action="add-earning">+ Manual entry</button>
     </section>`;
 
   const rerender = () => renderEarnings(main, store);
@@ -160,7 +186,8 @@ export function renderEarnings(main, store) {
     if (!btn || !main.contains(btn)) return;
     const { action, id } = btn.dataset;
     if (action === 'upload') picker.click();
-    if (action === 'best') { ui.best = btn.dataset.best; rerender(); }
+    if (action === 'best') { ui.best = btn.dataset.span; rerender(); }
+    if (action === 'span') { ui.span = btn.dataset.span; rerender(); }
     if (action === 'add-earning') earningDialog(store);
     if (action === 'edit-earning') earningDialog(store, store.state.earnings.find((e) => e.id === id));
   };
