@@ -4,9 +4,9 @@
 // payment been completed?" question) or pays down that debt, once the imports are uploaded.
 import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor, isRunning, runningMonths, monthLabel, nextMonth } from './finance.js';
 import { planCandidates } from './plans.js';
-import { dayKey } from './dates.js';
+import { dayKey, shortDate } from './dates.js';
 import { storeKey } from './categorize.js';
-import { money } from './utils.js';
+import { money, escapeHtml } from './utils.js';
 
 export const LINK_KINDS = { bills: 'bill', subscriptions: 'subscription', debt: 'debt' };
 export const linkable = (cat) => Object.hasOwn(LINK_KINDS, cat);
@@ -64,10 +64,17 @@ export function runningSummary(s, itemId, amount, skipId, chosen) {
   if (chosen) Object.assign(r, { open: chosen, left: Math.max(0, round2(total - (r.paid.get(chosen) || 0))), after: nextMonth(chosen) });
   const pay = Number(amount) || 0;
   const extra = round2(pay - r.left);
+  // The payments already counted toward this month, including checked ones not uploaded yet.
+  const waiting = new Set((s.imports || []).map((x) => x.id));
+  const counted = (r.parts.get(r.open) || []).sort((a, b) => a.t.date.localeCompare(b.t.date));
   return `<div class="running">
     <div><span>Left for ${monthLabel(r.open)}</span><strong>${money(r.left)} of ${money(total)}</strong></div>
     <div><span>This payment</span><strong>${money(pay)}</strong></div>
     <div><span>Left after this</span><strong>${money(Math.max(0, -extra))}</strong></div>
+    <div class="running-list">
+      <span class="muted small">Already counted</span>
+      ${counted.map(({ t, amount: part }) => `<div class="small"><span>${shortDate(t.date)} · ${escapeHtml(t.payee || 'Rent')}${waiting.has(t.id) ? ' <span class="muted">(not uploaded yet)</span>' : ''}</span><span>${money(part)}</span></div>`).join('') || '<span class="muted small">Nothing yet.</span>'}
+    </div>
     ${extra > 0.005 ? `<p class="muted small">The extra ${money(extra)} counts toward ${monthLabel(r.after)}.</p>` : ''}
   </div>`;
 }
