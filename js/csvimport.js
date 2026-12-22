@@ -333,7 +333,7 @@ export function openCsvImport(store, defaultAccountId) {
   const s = store.state;
   const accounts = s.accounts.filter((a) => !a.archived);
   if (!accounts.length) {
-    toast('Add an account first (Money › Accounts)');
+    toast('Add an account first (Money)');
     return;
   }
   // files: { file, kind, prep, err, accountId, role ('tx' | 'ref'), cols, flip, items, open }

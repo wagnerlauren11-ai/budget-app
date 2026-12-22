@@ -589,6 +589,7 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .nav-link:focus-v
 .more-cats button.hbar { padding: 6px 0; }
 .hbar-list + .btn-link, .more-cats + .btn-link { margin-top: 12px; }
 .earn-check + .earn-check { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px; }
+.tier { margin-top: 12px; }
 .card-total { display: flex; flex-direction: column; align-items: flex-end; margin-left: auto; }
 .hbar-track { display: block; height: 8px; background: var(--surface-2); border-radius: 4px; margin-top: 4px; overflow: hidden; }
 .hbar-track span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }

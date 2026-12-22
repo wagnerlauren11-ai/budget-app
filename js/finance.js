@@ -3,6 +3,7 @@ import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
 import { countsAsIncome, isGroceryMoneySource, keptShare, incomeParts } from './refunds.js';
 import { totals } from './earnings.js';
+import { planTarget } from './plans.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -310,9 +311,32 @@ export function manualIncome(s, range) {
 }
 
 // ---------- Monthly earnings goal ----------
-export function goalFor(s, mKey) {
-  const keys = Object.keys(s.monthlyGoals).filter((k) => k <= mKey).sort();
-  return keys.length ? Number(s.monthlyGoals[keys[keys.length - 1]]) || 0 : 0;
+const EXTRA_TIER = 1000;
+
+/*
+  Three monthly earning tiers:
+    1. your whole budget for the month
+    2. the budget plus your debt pay-down goal (saved payoff plans). Payments the budget already holds
+       (the Debt payments line, and bills linked to a planned debt) are swapped for the goal, not added twice.
+    3. tier 2 plus $1,000
+*/
+export function goalTiers(s, mKey) {
+  const rows = budgetRows(s, mKey);
+  const budget = round2(rows.reduce((a, r) => a + r.budget, 0));
+  const debts = new Set();
+  let payDown = 0;
+  // Two saved plans for the same debt are alternatives: only the newest counts.
+  for (const p of [...(s.debtPlans || [])].reverse()) {
+    if ((p.debtIds || []).some((id) => debts.has(id))) continue;
+    for (const id of p.debtIds || []) debts.add(id);
+    payDown += planTarget(s, p);
+  }
+  payDown = round2(payDown);
+  const linked = schedule(s, monthRange(mKey), ['bill', 'subscription'])
+    .filter((o) => debts.has(o.item.debtId)).reduce((a, o) => a + (Number(o.item.amount) || 0), 0);
+  const inBudget = payDown ? rows.filter((r) => r.cat.auto === 'debt').reduce((a, r) => a + r.budget, 0) + linked : 0;
+  const second = round2(budget + Math.max(0, payDown - inBudget));
+  return { budget, payDown, amounts: [budget, second, round2(second + EXTRA_TIER)] };
 }
 
 /*
@@ -320,8 +344,13 @@ export function goalFor(s, mKey) {
   Recalculated as each week ends using what was actually earned.
 */
 export function goalPlan(s, mKey, now = new Date()) {
-  const goal = goalFor(s, mKey);
   const mr = monthRange(mKey);
+  // The weekly goal aims at the first tier this month's earnings haven't reached yet.
+  const tiers = goalTiers(s, mKey);
+  const made = totals(s.earnings, mr).earned;
+  let tier = tiers.amounts.findIndex((a) => made < a - 0.005);
+  if (tier < 0) tier = tiers.amounts.length - 1;
+  const goal = tiers.budget || tiers.payDown ? tiers.amounts[tier] : 0; // nothing to aim at until there is a budget
   const ws = s.settings.weekStart;
   const goalEarned = (r) => totals(s.earnings, r).earned; // uploaded earnings, not accounts
   const weeks = [];
@@ -351,6 +380,8 @@ export function goalPlan(s, mKey, now = new Date()) {
   const earned = round2(weeks.reduce((a, w) => a + w.earned, 0));
   return {
     goal,
+    tier,
+    tiers,
     weeks,
     earned,
     remaining: round2(Math.max(0, goal - earned)),

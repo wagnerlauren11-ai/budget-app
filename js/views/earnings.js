@@ -19,30 +19,38 @@ const fmtRange = (w) => {
   return w.days === 1 ? a : `${a} – ${D.shortDate(last)}`;
 };
 
+const TIER_NAMES = ['My budget', 'Budget + debt pay-down', 'Tier 2 + $1,000'];
+
+function tiersCard(plan, mKey) {
+  return `
+    <section class="card">
+      <h2>${monthLabel(mKey, { month: 'long' })} goals</h2>
+      <p class="muted small">Earned so far: <strong>${money(plan.earned)}</strong></p>
+      ${plan.tiers.amounts.map((amount, i) => {
+        const done = amount > 0 && plan.earned >= amount - 0.005;
+        return `
+        <div class="tier">
+          <div class="goal-month-row"><span>Tier ${i + 1} · ${TIER_NAMES[i]}${done ? ' &#10003;' : ''}</span><strong>${money(amount)}</strong></div>
+          ${progress(amount ? plan.earned / amount : 0, done ? 'ok' : 'neutral', `Tier ${i + 1} progress`)}
+          <div class="muted small">${done ? 'Reached' : amount ? `${money(amount - plan.earned)} to go` : 'No budget set yet'}</div>
+        </div>`;
+      }).join('')}
+      ${plan.tiers.budget ? '' : '<p class="muted small">Set category budgets on <a href="#/money">Money</a> to fill in the tiers.</p>'}
+      ${plan.tiers.payDown ? '' : '<p class="muted small">Save a payoff plan on <a href="#/debt">Debt</a> to add your pay-down goal to Tier 2.</p>'}
+    </section>`;
+}
+
 function goalCard(s) {
   const mKey = monthKey(new Date());
   const plan = goalPlan(s, mKey);
-  if (!plan.goal) {
-    return `
-      <section class="card">
-        <h2>Monthly goal</h2>
-        <p class="muted">Set how much you want to earn this month. The app turns it into a weekly goal and adjusts it each week.</p>
-        <div class="btn-row"><button class="btn" type="button" data-action="set-goal">Set monthly goal</button></div>
-      </section>`;
-  }
   const w = plan.current;
   const weekLeft = w ? Math.max(0, w.goal - w.earned) : 0;
   const weekPct = w && w.goal ? w.earned / w.goal : w ? 1 : 0;
-  const monthPct = plan.earned / plan.goal;
-  return `
+  if (!plan.goal) return tiersCard(plan, mKey);
+  return `${tiersCard(plan, mKey)}
     <section class="card goal-card">
-      <div class="card-head">
-        <div>
-          <h2>Weekly goal</h2>
-          <p class="muted small">${w ? fmtRange(w) : monthLabel(mKey)}</p>
-        </div>
-        <button class="btn secondary" type="button" data-action="set-goal">Edit goal</button>
-      </div>
+      <h2>Weekly goal</h2>
+      <p class="muted small">${w ? `${fmtRange(w)} · ` : ''}aiming for Tier ${plan.tier + 1}</p>
       ${w ? `
         <div class="goal-figures">
           <span class="goal-big">${money(w.earned)}</span>
@@ -50,11 +58,6 @@ function goalCard(s) {
         </div>
         ${progress(weekPct, weekPct >= 1 ? 'ok' : 'neutral', 'Weekly goal progress')}
         <p class="small goal-note">${weekPct >= 1 ? '<strong>&#10003; Weekly goal reached.</strong> Anything more lowers next week\'s goal.' : `<strong>${money(weekLeft)}</strong> to go this week`}</p>` : ''}
-      <div class="goal-month">
-        <div class="goal-month-row"><span>${monthLabel(mKey, { month: 'long' })} goal</span><strong>${money(plan.earned)} / ${money(plan.goal)}</strong></div>
-        ${progress(monthPct, monthPct >= 1 ? 'ok' : 'neutral', 'Monthly goal progress')}
-        <div class="goal-month-row muted small"><span>${money(plan.remaining)} left</span></div>
-      </div>
       <details class="goal-weeks">
         <summary>Week by week</summary>
         <table class="table">
@@ -70,27 +73,6 @@ function goalCard(s) {
         </table>
       </details>
     </section>`;
-}
-
-function goalDialog(store) {
-  const s = store.state;
-  const mKey = monthKey(new Date());
-  const current = s.monthlyGoals[mKey] ?? goalPlan(s, mKey).goal;
-  openDialog({
-    title: 'Monthly earnings goal',
-    body: `
-      <label class="field">Goal for ${monthLabel(mKey)}
-        <input name="goal" type="number" inputmode="decimal" min="0" step="0.01" value="${current || ''}" placeholder="0.00">
-      </label>
-      <p class="muted small">The goal carries over to next month until you change it.</p>`,
-    onSubmit(form) {
-      const goal = parseFloat(form.elements.goal.value);
-      if (!(goal >= 0)) return 'Enter a goal (0 or more).';
-      store.update((st) => { st.monthlyGoals[mKey] = goal; });
-      toast('Goal saved');
-      return undefined;
-    },
-  });
 }
 
 // ---------- Averages and high score ----------
@@ -178,7 +160,6 @@ export function renderEarnings(main, store) {
     if (!btn || !main.contains(btn)) return;
     const { action, id } = btn.dataset;
     if (action === 'upload') picker.click();
-    if (action === 'set-goal') goalDialog(store);
     if (action === 'best') { ui.best = btn.dataset.best; rerender(); }
     if (action === 'add-earning') earningDialog(store);
     if (action === 'edit-earning') earningDialog(store, store.state.earnings.find((e) => e.id === id));
