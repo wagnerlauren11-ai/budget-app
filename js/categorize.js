@@ -56,7 +56,24 @@ export function guessCategory(s, payee, raw = '') {
   return { category: 'other', guess: 'none' };
 }
 
-export function guessSource(s, payee) {
+// Zelle deposits say what they were for: "kids" is Babysitting; food, groceries or a grocery store is Grocery Money.
+// Whole words only, and without list words that are also people's names ("Smiths") or too general ("market").
+const FOOD_WORDS = ['food', 'grocery', 'groceries', ...KEYWORDS.groceries.filter((w) => !['smiths', 'market', 'grocery'].includes(w))].map((w) => w.trim());
+const ZELLE_RULES = [
+  { words: ['kids', 'kid'], source: /babysit/i },
+  { words: FOOD_WORDS, source: /grocer/i },
+];
+export function zelleSource(s, ...texts) {
+  const text = texts.filter(Boolean).join(' ').toLowerCase().replace(/\u2019/g, "'");
+  if (!/zelle/.test(text)) return null;
+  const has = (w) => new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}('?s)?($|[^a-z])`).test(text);
+  const rule = ZELLE_RULES.find((r) => r.words.some(has));
+  return rule ? (s.incomeSources || []).find((x) => rule.source.test(x.name))?.id || null : null;
+}
+
+export function guessSource(s, payee, raw = '') {
+  const zelle = zelleSource(s, payee, raw);
+  if (zelle) return { source: zelle, guess: 'history' };
   const prev = fromHistory(s, payee, 'income');
   return { source: prev?.source || null, guess: prev ? 'history' : 'none' };
 }

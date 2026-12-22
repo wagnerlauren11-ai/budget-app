@@ -11,7 +11,7 @@ import { shortDate } from '../dates.js';
 import { isRefundSource, isPaybackCategory, refundPickerHtml, isSplitIncome, suggestSameAmount } from '../refunds.js';
 import { parseDate, round2 } from '../finance.js';
 import { refLabel, cleanPayee } from '../csvimport.js';
-import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee } from '../categorize.js';
+import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee, zelleSource } from '../categorize.js';
 
 const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {}, listOpen: false, listSort: 'date', listSearch: '' };
 
@@ -74,6 +74,8 @@ function groupsOf(s) {
 // ---------- One at a time: the order ----------
 // A deposit's suggested source: the one you chose last time for the same name or bank description.
 function suggestedSource(s, t) {
+  const zelle = zelleSource(s, t.payee, t.raw, t.refDesc, t.note);
+  if (zelle) return zelle;
   const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
   const rank = (x) => ui.history.indexOf(x.id);
   const chosen = [...s.transactions, ...s.imports.filter((x) => !x.review).sort((a, b) => rank(a) - rank(b))]

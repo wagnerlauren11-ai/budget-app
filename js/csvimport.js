@@ -141,7 +141,7 @@ export function buildRows(s, rows, cols, accountId, flip) {
     const nameRule = type === 'expense' ? (ruleFor(s, payee) || ruleFor(s, raw)) : null;
     if (nameRule?.name) payee = nameRule.name;
     const amount = Math.round(Math.abs(amt) * 100) / 100;
-    const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee);
+    const g = type === 'expense' ? guessCategory(s, payee, raw) : guessSource(s, payee, raw);
     const dup = existing.some((t) => (t.accountId === accountId || t.toAccountId === accountId)
       && Math.abs(t.amount - amount) < 0.005
       && Math.abs(parseDate(t.date) - parseDate(date)) <= 3 * 86400000);
@@ -609,7 +609,7 @@ export function openCsvImport(store, defaultAccountId) {
 function applyRef(d, t, refDesc, refFileId, refCheck) {
   Object.assign(t, { refDesc, refFileId: refFileId || null, refCheck: !!refCheck });
   t.payee = renamedPayee(d, cleanPayee(refDesc));
-  const g = t.type === 'expense' ? guessCategory(d, t.payee, refDesc) : guessSource(d, t.payee);
+  const g = t.type === 'expense' ? guessCategory(d, t.payee, refDesc) : guessSource(d, t.payee, `${t.raw || ''} ${refDesc}`);
   if (t.type === 'expense') t.category = g.category; else t.source = g.source;
   t.guess = g.guess;
   autoLink(d, t);
