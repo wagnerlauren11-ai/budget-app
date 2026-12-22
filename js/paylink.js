@@ -2,7 +2,7 @@
 // Picking Bills, Subscriptions or Debt payments in Review shows a list of your bills,
 // subscriptions or debts; the payment then counts for that bill's due date (no "Has this
 // payment been completed?" question) or pays down that debt, once the imports are uploaded.
-import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor, isRunning, runningMonths, monthLabel } from './finance.js';
+import { occurrences, monthRange, monthKey, parseDate, round2, daysBetween, shareFor, isRunning, runningMonths, monthLabel, nextMonth } from './finance.js';
 import { planCandidates } from './plans.js';
 import { dayKey } from './dates.js';
 import { storeKey } from './categorize.js';
@@ -34,14 +34,34 @@ function paidToward(s, itemId, key, skipId) {
     .reduce((a, x) => a + shareFor(x, key), 0));
 }
 
+// Rent payments already counted, for working out a waiting payment's month.
+const rentSoFar = (s, item, skipId) => runningMonths(item, [...s.transactions, ...(s.imports || []).filter((x) => !x.review)].filter((x) => x.id !== skipId));
+
+// A dropdown of rent months, set to the one the payment fills unless you choose another.
+export function rentMonthSelect(s, itemId, skipId, chosen, attr) {
+  const item = s.recurring.find((r) => r.id === itemId);
+  if (!isRunning(item)) return '';
+  const r = rentSoFar(s, item, skipId);
+  const shown = chosen || r.open;
+  const months = new Set([shown, r.open]);
+  let mk = r.start < r.open ? r.start : r.open;
+  const [y, m] = r.open.split('-').map(Number);
+  const end = monthKey(new Date(y, m - 1 + 6, 1));
+  // Also the two months before, for a late payment.
+  const [sy, sm] = mk.split('-').map(Number);
+  mk = monthKey(new Date(sy, sm - 3, 1));
+  for (; mk <= end; mk = nextMonth(mk)) months.add(mk);
+  return `<select ${attr} class="rent-month" aria-label="Rent month">${[...months].sort().map((k) => `<option value="${k}" ${k === shown ? 'selected' : ''}>${monthLabel(k)}</option>`).join('')}</select>`;
+}
+
 // Rent: what's left this month, this payment, and what will be left after it.
-export function runningSummary(s, itemId, amount, skipId) {
+export function runningSummary(s, itemId, amount, skipId, chosen) {
   const item = s.recurring.find((r) => r.id === itemId);
   const total = Number(item?.amount) || 0;
   if (!isRunning(item)) return '';
   if (!total) return '<p class="muted small">Enter the monthly total under Bills › Manage to see what\'s left.</p>';
-  const others = [...s.transactions, ...(s.imports || []).filter((x) => !x.review)].filter((x) => x.id !== skipId);
-  const r = runningMonths(item, others);
+  const r = rentSoFar(s, item, skipId);
+  if (chosen) Object.assign(r, { open: chosen, left: Math.max(0, round2(total - (r.paid.get(chosen) || 0))), after: nextMonth(chosen) });
   const pay = Number(amount) || 0;
   const extra = round2(pay - r.left);
   return `<div class="running">
@@ -81,7 +101,7 @@ export function bestDueDate(s, itemId, t) {
 
 // Set (or clear) the link on a transaction for a category. linkId '' clears it.
 export function applyLink(s, t, cat, linkId, dueDate) {
-  Object.assign(t, { recurringId: null, dueDate: null, dueDates: null, cardId: null });
+  Object.assign(t, { recurringId: null, dueDate: null, dueDates: null, cardId: null, rentMonth: null });
   if (t.debtFromLink) { t.debtId = null; t.debtFromLink = false; }
   if (!linkable(cat) || !linkId) return;
   if (cat === 'debt') {
