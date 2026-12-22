@@ -13,7 +13,7 @@ import { parseDate, round2 } from '../finance.js';
 import { refLabel, cleanPayee } from '../csvimport.js';
 import { toReview, storeKey, isUnsure, ruleFor, storeName, setDirection, renamedPayee, zelleSource } from '../categorize.js';
 
-const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {}, listOpen: false, listSort: 'date', listSearch: '' };
+const ui = { phase: null, skipped: [], picked: {}, link: {}, groupLink: {}, viewId: null, refundOf: {}, history: [], always: {}, alwaysPast: {}, listOpen: false, listSort: 'date', listSearch: '', ovSort: 'date', ovSearch: '', backTo: null };
 
 // Where you are in Review (stores or one at a time, skipped charges, the category you picked but haven't
 // confirmed yet) is kept on this device, so closing and reopening the app puts you back where you were.
@@ -119,8 +119,12 @@ export function reviewCount(s) { return s.imports.length; }
 
 export function renderReview(s) {
   const all = toReview(s);
-  if (!all.length && s.imports.length) return overviewView(s);
-  if (!all.length) {
+  // Edit on Check and upload opens that one transaction's card; otherwise the overview shows.
+  if (!all.length && s.imports.length && !ui.listOpen && !s.imports.some((x) => x.id === ui.viewId)) {
+    if (ui.backTo) requestAnimationFrame(() => setTimeout(showBackTo)); // after the page's own scroll
+    return overviewView(s);
+  }
+  if (!s.imports.length) {
     ui.phase = null;
     ui.skipped = [];
     ui.viewId = null;
@@ -144,6 +148,15 @@ export function renderReview(s) {
   const html = ui.phase === 'groups' ? groupsView(s, groups, all) : ui.listOpen ? reviewedView(s) : singleView(s, all, groups);
   saveUi();
   return html;
+}
+
+// Back on Check and upload, show the transaction you pressed Edit on.
+function showBackTo() {
+  const row = ui.backTo && document.querySelector(`[data-ov-id="${CSS.escape(ui.backTo)}"]`);
+  if (!row) return;
+  ui.backTo = null;
+  saveUi();
+  row.scrollIntoView({ block: 'center' });
 }
 
 const filesLink = '<button type="button" class="btn-link small" data-action="bank-files">Bank files: view, rescan or delete</button>';
@@ -264,7 +277,7 @@ function singleView(s, all, groups) {
       <div class="review-buttons">
         <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
         <button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>
-        <button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>
+        ${all.length ? `<button class="btn secondary" type="button" data-action="skip" data-id="${t.id}">Skip</button>` : ''}
         <button class="btn review-ok" type="button" data-action="looks-right" data-id="${t.id}">Looks right</button>
       </div>
       ${alwaysBox(s, t, picked)}
@@ -273,7 +286,7 @@ function singleView(s, all, groups) {
         <span class="muted small">${at + 1} of ${line.length}</span>
         <button type="button" class="btn secondary" data-action="nav-to" data-id="${next ? next.id : ''}" aria-label="Next transaction" ${next ? '' : 'disabled'}>&#8594;</button>
       </div>
-      ${t.review ? '' : '<button type="button" class="btn" data-action="reviewed-close">Back to where I left off</button>'}
+      ${t.review ? '' : `<button type="button" class="btn" data-action="reviewed-close">Back to ${all.length ? 'where I left off' : 'Check and upload'}</button>`}
       ${groups.length ? '<button type="button" class="btn-link small" data-action="review-groups">Back to stores</button>' : ''}
       ${filesLink}
     </section>`;
@@ -283,7 +296,8 @@ function singleView(s, all, groups) {
 const LIST_SORTS = [['date', 'Date'], ['name', 'A\u2013Z'], ['category', 'Category'], ['type', 'Deposit / Withdrawal']];
 const groupName = (s, t) => (t.splits ? 'Split' : t.type === 'income' ? (t.source ? sourceName(s, t.source) : 'No source') : catName(s, t.category));
 
-function reviewedView(s) {
+// Both lists (Reviewed, and Check and upload) sort and search the same way.
+function sortedBy(s, list, sort) {
   const byDate = (a, b) => b.date.localeCompare(a.date);
   const byName = (a, b) => (a.payee || '').localeCompare(b.payee || '') || byDate(a, b);
   const order = {
@@ -291,21 +305,29 @@ function reviewedView(s) {
     name: byName,
     category: (a, b) => groupName(s, a).localeCompare(groupName(s, b)) || byDate(a, b),
     type: (a, b) => (a.type === 'income') - (b.type === 'income') || byDate(a, b),
-  }[ui.listSort] || byDate;
-  const list = s.imports.filter((t) => !t.review).sort(order);
-  const words = ui.listSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = (t) => [t.payee, t.raw, t.note, groupName(s, t), t.splits ? splitLabel(s, t) : '', dateLabel(t.date), t.amount.toFixed(2), t.type === 'income' ? 'deposit' : 'withdrawal'].join(' ').toLowerCase();
-  const back = '<button type="button" class="btn" data-action="reviewed-close">Back to where I left off</button>';
+  }[sort] || byDate;
+  return [...list].sort(order);
+}
+const hayOf = (s, t) => [t.payee, t.raw, t.note, groupName(s, t), t.splits ? splitLabel(s, t) : '', dateLabel(t.date), t.amount.toFixed(2), t.type === 'income' ? 'deposit' : 'withdrawal'].join(' ').toLowerCase();
+const wordsOf = (text) => text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+const searchBox = (attr, label, value) => `<input type="search" ${attr} placeholder="${label}" autocomplete="off" aria-label="${label}" value="${escapeHtml(value)}">`;
+const sortButtons = (action, current) => `
+      <div class="segmented full reviewed-sorts" role="group" aria-label="Sort by">
+        ${LIST_SORTS.map(([id, label]) => `<button type="button" class="seg${current === id ? ' active' : ''}" aria-pressed="${current === id}" data-action="${action}" data-sort="${id}">${label}</button>`).join('')}
+      </div>`;
+
+function reviewedView(s) {
+  const list = sortedBy(s, s.imports.filter((t) => !t.review), ui.listSort);
+  const words = wordsOf(ui.listSearch);
+  const back = `<button type="button" class="btn" data-action="reviewed-close">Back to ${s.imports.some((t) => t.review) ? 'where I left off' : 'Check and upload'}</button>`;
   return `
     <section class="card">
-      <input type="search" data-reviewed-search placeholder="Search reviewed transactions" autocomplete="off" aria-label="Search reviewed transactions" value="${escapeHtml(ui.listSearch)}">
+      ${searchBox('data-reviewed-search', 'Search reviewed transactions', ui.listSearch)}
       <div class="card-head"><h2>Reviewed (${list.length})</h2>${back}</div>
-      <div class="segmented full reviewed-sorts" role="group" aria-label="Sort by">
-        ${LIST_SORTS.map(([id, label]) => `<button type="button" class="seg${ui.listSort === id ? ' active' : ''}" aria-pressed="${ui.listSort === id}" data-action="reviewed-sort" data-sort="${id}">${label}</button>`).join('')}
-      </div>
+      ${sortButtons('reviewed-sort', ui.listSort)}
       <div class="reviewed-list">
         ${list.map((t) => {
-          const h = hay(t);
+          const h = hayOf(s, t);
           return `
           <button type="button" class="entry-row" data-action="reviewed-open" data-id="${t.id}" data-hay="${escapeHtml(h)}" ${words.every((w) => h.includes(w)) ? '' : 'hidden'}>
             <span class="entry-main"><span class="entry-title">${escapeHtml(t.payee || 'No description')}</span><span class="entry-sub muted">${dateLabel(t.date)} · ${escapeHtml(groupName(s, t))}</span></span>
@@ -318,30 +340,36 @@ function reviewedView(s) {
 
 if (typeof document !== 'undefined') {
   document.addEventListener('input', (e) => {
-    const input = e.target.closest?.('[data-reviewed-search]');
+    const input = e.target.closest?.('[data-reviewed-search], [data-ov-search]');
     if (!input) return;
-    ui.listSearch = input.value;
-    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    for (const row of document.querySelectorAll('.reviewed-list [data-hay]')) row.hidden = !words.every((w) => row.dataset.hay.includes(w));
+    const overview = input.hasAttribute('data-ov-search');
+    ui[overview ? 'ovSearch' : 'listSearch'] = input.value;
+    const words = wordsOf(input.value);
+    for (const row of document.querySelectorAll(`${overview ? '.ov-list' : '.reviewed-list'} [data-hay]`)) row.hidden = !words.every((w) => row.dataset.hay.includes(w));
   });
 }
 
 // ---------- Overview: everything checked, ready to upload ----------
 function overviewView(s) {
-  const list = [...s.imports].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt?.localeCompare(b.createdAt || '') || 0);
+  const list = sortedBy(s, s.imports, ui.ovSort);
+  const words = wordsOf(ui.ovSearch);
   const out = round2(list.filter((t) => t.type === 'expense').reduce((a, t) => a + t.amount, 0));
   const inn = round2(list.filter((t) => t.type === 'income').reduce((a, t) => a + t.amount, 0));
   return `
     <section class="card">
+      ${searchBox('data-ov-search', 'Search these transactions', ui.ovSearch)}
       <div class="card-head">
         <div>
           <h2>Check and upload</h2>
           <p class="muted small">${list.length} transaction${list.length === 1 ? '' : 's'} reviewed · ${money(out)} out · ${money(inn)} in. Change anything below, then upload them. Until then they don't count in your budgets or balances.</p>
         </div>
       </div>
+      ${sortButtons('ov-sort', ui.ovSort)}
       <div class="ov-list">
-        ${list.map((t) => `
-          <div class="ov-row">
+        ${list.map((t) => {
+          const h = hayOf(s, t);
+          return `
+          <div class="ov-row" data-ov-id="${t.id}" data-hay="${escapeHtml(h)}" ${words.every((w) => h.includes(w)) ? '' : 'hidden'}>
             <div class="ov-top">
               <span class="ov-name">
                 <strong>${escapeHtml(t.payee || 'No description')}</strong>
@@ -355,10 +383,11 @@ function overviewView(s) {
                 ? (t.splits ? `<span class="chip neutral">${splitLabel(s, t)}</span>`
                   : `<select data-ov-cat="${t.id}" aria-label="Category for ${escapeHtml(t.payee)}">${options(cats(s), t.category || 'other')}</select>`)
                 : isSplitIncome(t) ? `<span class="chip neutral">${splitLabel(s, t)}</span><button class="btn secondary" type="button" data-action="split" data-id="${t.id}">Split</button>` : `<select data-ov-src="${t.id}" aria-label="Income source for ${escapeHtml(t.payee)}"><option value="">Income source…</option>${options(s.incomeSources, t.source)}<option value="__new">+ Add new income source…</option></select>`}
-              <button class="btn secondary" type="button" data-action="edit-review" data-id="${t.id}">Edit</button>
+              <button class="btn secondary" type="button" data-action="ov-edit" data-id="${t.id}">Edit</button>
             </div>
             ${t.type === 'expense' && !t.splits && linkable(t.category) ? `<div class="ov-link">${linkFields(s, t, t.category, linkOf(t), t.dueDates?.length ? t.dueDates : t.dueDate, `data-ov-link="${t.id}"`, `data-ov-due="${t.id}"`)}</div>` : ''}
-          </div>`).join('')}
+          </div>`;
+        }).join('')}
       </div>
       <div class="calc-actions">
         <button class="btn secondary" type="button" data-action="review-again">Review again</button>
@@ -495,7 +524,7 @@ export function reviewClick(store, btn) {
     case 'reviewed-open': Object.assign(ui, { listOpen: false, viewId: id }); scrollNext = true; return true;
     // From the list you return to the card you were on; from an old card, to the next one still to review.
     case 'reviewed-close':
-      if (!ui.listOpen) ui.viewId = null;
+      if (!ui.listOpen || !s.imports.some((t) => t.review)) ui.viewId = null;
       ui.listOpen = false;
       scrollNext = true;
       return true;
@@ -607,13 +636,18 @@ export function reviewClick(store, btn) {
       if (offer) saveRule(store, offer, fixPast);
       return false;
     }
+    case 'ov-sort': ui.ovSort = btn.dataset.sort; return true;
+    case 'ov-edit':
+      Object.assign(ui, { phase: 'single', viewId: id, backTo: id, listOpen: false });
+      scrollNext = true;
+      return true;
     case 'edit-review': {
       openEdit(store, s.imports.find((x) => x.id === id));
       return false;
     }
     case 'upload-all': {
       const n = s.imports.length;
-      Object.assign(ui, { history: [], skipped: [], viewId: null });
+      Object.assign(ui, { history: [], skipped: [], viewId: null, ovSearch: '' });
       store.update((st) => {
         for (const t of st.imports) st.transactions.push(finalizeLinked(t));
         st.imports = [];
@@ -623,7 +657,7 @@ export function reviewClick(store, btn) {
       return false;
     }
     case 'review-again': {
-      Object.assign(ui, { history: [], skipped: [], viewId: null });
+      Object.assign(ui, { history: [], skipped: [], viewId: null, ovSearch: '' });
       store.update((st) => { for (const t of st.imports) t.review = true; });
       ui.phase = null;
       return false;
