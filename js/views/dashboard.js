@@ -13,7 +13,6 @@ import {
 import { inRange } from '../dates.js';
 import { payOccurrence, recurringDialog } from './bills.js';
 import { repeatingSuggestions } from '../repeating.js';
-import { versionLabel } from '../version.js';
 import { activeReminders, duePayments, markedNotPaid, answerPaid, openPayForm, openFix, duplicateGroups, reviewDuplicates } from '../attention.js';
 
 const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
@@ -272,7 +271,6 @@ export function renderDashboard(main, store) {
         <p class="muted small">Have a setup file? Go to <a href="#/settings">Settings</a> › Import setup file.</p>
       </section>`}
 
-    <p class="app-version">${versionLabel()}</p>
   `;
 
   main.onclick = (ev) => {
