@@ -3,7 +3,6 @@ import { encryptBackup, decryptBackup, isEncryptedBackup } from '../backupcrypto
 import { openDialog } from '../dialog.js';
 import { registerFixer } from '../attention.js';
 import { mergeSetup } from '../setup.js';
-import { versionLabel } from '../version.js';
 import { SCHEMES, swatch } from '../schemes.js';
 import { askPermission, permission, checkReminders, notificationsSupported } from '../reminders.js';
 
@@ -156,7 +155,6 @@ export function renderSettings(main, store) {
       </div>
     </section>
 
-    <p class="app-version">${versionLabel()}</p>
   `;
 
   const setSetting = (key, value) => store.update((st) => { st.settings[key] = value; });

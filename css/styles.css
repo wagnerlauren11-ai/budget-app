@@ -719,7 +719,7 @@ textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
 .split-total { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; }
 .split-rows { display: flex; flex-direction: column; gap: 8px; }
 .split-row { display: grid; grid-template-columns: 1fr 110px; gap: 8px; }
-.last-action-bar { display: flex; justify-content: center; margin-top: 20px; }
+.last-action-bar { display: flex; flex-direction: column; align-items: center; margin-top: 20px; }
 .same-chip { display: block; margin-top: 2px; }
 .same-chip[hidden] { display: none; }
 .running { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; margin: 6px 0; }

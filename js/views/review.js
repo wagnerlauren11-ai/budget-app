@@ -806,6 +806,20 @@ function openEdit(store, t) {
   if (!t) return;
   openDialog({
     title: 'Edit transaction',
+    extraButtons: '<button type="button" class="btn danger" data-delete>Delete</button>',
+    onOpen(form, close) {
+      form.querySelector('[data-delete]').addEventListener('click', () => {
+        if (!window.confirm(`Delete ${t.payee || 'this transaction'} (${money(t.amount)}) from Review? It won't be uploaded.`)) return;
+        close();
+        delete ui.picked[t.id];
+        delete ui.link[t.id];
+        ui.skipped = ui.skipped.filter((x) => x !== t.id);
+        ui.history = ui.history.filter((x) => x !== t.id);
+        ui.viewId = null;
+        store.update((st) => { st.imports = st.imports.filter((x) => x.id !== t.id); });
+        toast('Transaction deleted');
+      });
+    },
     body: `
       <label class="field">Name shown in your app
         <input name="payee" maxlength="80" autocomplete="off" value="${escapeHtml(t.payee || '')}" placeholder="Store or description">
