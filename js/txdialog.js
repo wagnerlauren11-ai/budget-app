@@ -39,7 +39,7 @@ export function openTransactionDialog(store, { tx, preset = {}, title } = {}) {
         <datalist id="payee-list">${payees.map((p) => `<option value="${escapeHtml(p)}">`).join('')}</datalist>
       </label>
       <label class="field"><span data-label-from>Account</span>
-        <select name="accountId">${options(accountOpts, v.accountId || '', { empty: accounts.length ? 'No account' : 'No accounts yet — add them under Money › Accounts' })}</select>
+        <select name="accountId">${options(accountOpts, v.accountId || '', { empty: accounts.length ? 'No account' : 'No accounts yet — add them on Money' })}</select>
       </label>
       <label class="field" data-show="transfer">To account
         <select name="toAccountId">${options(accountOpts, v.toAccountId || '', { empty: 'Choose account' })}</select>

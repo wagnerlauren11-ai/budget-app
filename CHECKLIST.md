@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.42
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.43
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,9 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.43 (pull request merged)
+- [x] Earnings: three monthly goal tiers (budget; budget + debt pay-down; that + $1,000), and the Weekly Goal aims at the next tier not reached
+- [x] Version 3.43
 - [x] Publish version 3.42 (pull request merged)
 - [x] Money: the **All types** filter is inside Transactions; **Bank files** and **Import bank file** sit beside the heading when it's open, with no blank space when it's closed
 - [x] The **Earnings** tab icon is a dollar sign instead of a stopwatch

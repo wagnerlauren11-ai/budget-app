@@ -112,7 +112,7 @@ export function renderDashboard(main, store) {
 
     ${plan.goal ? `
       <a class="card link-card" href="#/earnings">
-        <div class="goal-month-row"><strong>Weekly goal</strong><span>${w ? `${money(w.earned)} / ${money(w.goal)}` : ''}</span></div>
+        <div class="goal-month-row"><strong>Weekly goal · Tier ${plan.tier + 1}</strong><span>${w ? `${money(w.earned)} / ${money(w.goal)}` : ''}</span></div>
         ${w ? progress(w.goal ? w.earned / w.goal : 1, w.earned >= w.goal ? 'ok' : 'neutral', 'Weekly goal progress') : ''}
         <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span></div>
       </a>` : ''}
@@ -229,7 +229,7 @@ export function renderDashboard(main, store) {
         <p class="eyebrow">Getting started</p>
         <ol class="steps">
           <li>Add your accounts and credit cards under <a href="#/money">Money</a>.</li>
-          <li>Upload your pay under <a href="#/earnings">Earnings</a> and set a monthly goal.</li>
+          <li>Upload your pay under <a href="#/earnings">Earnings</a> to track your goals.</li>
           <li>Add bills, subscriptions and scheduled income under <a href="#/bills">Bills</a>.</li>
           <li>Add loans, medical bills and other debts under <a href="#/debt">Debt</a>.</li>
           <li>Set spending budgets by tapping a category under <a href="#/money">Money</a>.</li>

@@ -481,7 +481,7 @@ function bind(main, store) {
               st.debtPlans.push({ id, name, ...currentCalcAsPlan(st), createdAt: new Date().toISOString() });
               st.settings.calcPlanId = id;
             });
-            toast(`Saved "${name}". It's tracked on Money › Budget.`);
+            toast(`Saved "${name}". It counts toward Tier 2 on Earnings.`);
           },
         });
       }
