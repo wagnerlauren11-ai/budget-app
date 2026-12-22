@@ -21,9 +21,10 @@ export function totals(entries, range) {
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const RATE = /\$\s?([\d,]+(?:\.\d{1,2})?)\s*(?:(?:\/|\||per |an )\s*(?:hours?|hrs?|hr|h|nr)\b|hourly\b)/gi;
+// A pay rate is "$10.00/hr", or the amount in "1hr 21 mins at $10.00" when the "/hr" is too small to read.
+const RATE = /(?:(?<=\b(?:m[il1]ns?|minutes?|h[re]s?|hours?)\.?\s+(?:at|@)\s+)[$S]\s?([\d,]+[. ]\d{2})(?:\s*\/\s*[a-z]+)?|\$\s?([\d,]+(?:\.\d{1,2})?)\s*(?:(?:\/|\||per |an )\s*(?:hours?|hrs?|hr|h|nr)\b|hourly\b))/gi;
 const MONEY = /\$\s?([\d,]+(?:\.\d{2})?)/g;
-const num = (t) => Number(String(t).replace(/,/g, ''));
+const num = (t) => Number(String(t).replace(/,/g, '').replace(' ', '.')); // a faint decimal point reads as a space
 const pad = (n) => String(n).padStart(2, '0');
 
 // Where each match sits across the picture, from the words it covers.
@@ -36,7 +37,7 @@ function spans(line, regex) {
   });
   return [...text.matchAll(regex)].map((m) => {
     const hit = at.filter((w) => w.to > m.index && w.from < m.index + m[0].length);
-    return { value: num(m[1]), l: Math.min(...hit.map((w) => w.l)), r: Math.max(...hit.map((w) => w.r)), from: m.index, to: m.index + m[0].length };
+    return { value: num(m[1] ?? m[2]), l: Math.min(...hit.map((w) => w.l)), r: Math.max(...hit.map((w) => w.r)), from: m.index, to: m.index + m[0].length };
   });
 }
 
@@ -62,7 +63,8 @@ function findDate(text, now) {
 
 // Hours written on a line ("1h 30m", "45 min", "2.5 hours", "1:30"), or null.
 function findHours(text) {
-  const t = text.replace(RATE, ' ').replace(MONEY, ' ');
+  const t = text.replace(RATE, ' ').replace(MONEY, ' ')
+    .replace(/\b[lITt|](?=\s?h(?:r|our|es))/g, '1').replace(/(\d)\s?hes\b/gi, '$1 hrs'); // common misreads of "1hr"
   let m = t.match(/\b(\d{1,3})\s*h(?:ours?|rs?)?\.?\s*(?:and\s*)?(\d{1,2})\s*m(?:in(?:ute)?s?)?\b/i);
   if (m) return Number(m[1]) + Number(m[2]) / 60;
   m = t.match(/\b(\d{1,3}(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i);
@@ -73,6 +75,13 @@ function findHours(text) {
   return m ? Number(m[1]) + Number(m[2]) / 60 : null;
 }
 
+// A date written as a month with the day under it, as in a calendar tile.
+function stackedDate(line, next, now) {
+  const month = line.text.match(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?=\s|$)/i);
+  const day = next?.text.match(/^(\d{1,2})(?=\s|$)/);
+  return month && day ? findDate(`${month[1]} ${day[1]}`, now) : null;
+}
+
 // lines: [{ text, top, h, tokens: [{ t, l, r }] }], top to bottom.
 export function parseEarnings(lines, now = new Date()) {
   const entries = [];
@@ -80,7 +89,7 @@ export function parseEarnings(lines, now = new Date()) {
   let date = null;
   let lastRate = -1; // line of the previous pay rate: where this entry's lines start
   lines.forEach((line, i) => {
-    date = findDate(line.text, now) || date;
+    date = findDate(line.text, now) || stackedDate(line, lines[i + 1], now) || date;
     const rates = spans(line, RATE);
     if (!rates.length) return;
     for (const rate of rates) {
@@ -100,11 +109,15 @@ export function parseEarnings(lines, now = new Date()) {
       }
       if (!total || !(total.value > 0) || !(rate.value > 0)) continue; // $0.00 is ignored
       // Time worked: the written time that fits this total at this rate, else worked out from them.
-      const worked = total.value / rate.value;
+      let amount = total.value;
+      // A decimal point can be lost ("$1350" for $13.50): the written time shows which it was.
+      const written = findHours(lines[i].text);
+      if (amount % 1 === 0 && written != null && !fits(written, amount / rate.value) && fits(written, amount / 100 / rate.value)) amount /= 100;
+      const worked = amount / rate.value;
       let hours = null;
       for (let j = i; j <= i + 1 && j < lines.length; j++) if (hours == null) hours = fits(findHours(lines[j].text), worked);
       for (let j = i - 1; j > lastRate && j >= i - 5; j--) if (hours == null) hours = fits(findHours(lines[j].text), worked);
-      entries.push({ date, hours: Math.round((hours ?? worked) * 60) / 60, rate: rate.value, amount: total.value });
+      entries.push({ date, hours: Math.round((hours ?? worked) * 60) / 60, rate: rate.value, amount });
     }
     lastRate = i;
   });

@@ -174,7 +174,7 @@ async function readPictures(store, files, redraw) {
   const found = [];
   let failed = '';
   try {
-    for (const f of files) found.push(...parseEarnings(await readLines(f)));
+    for (const f of files) found.push(...parseEarnings(await readLines(f, { enhance: true })));
   } catch (err) {
     failed = err.message || 'That picture could not be read.';
   }
