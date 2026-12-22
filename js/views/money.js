@@ -264,7 +264,7 @@ function accountRow(s, a) {
         <span class="row-line">
           <span class="entry-main">
             <span class="entry-title">${escapeHtml(a.name)}</span>
-            <span class="entry-sub muted">${a.apr ? `${a.apr}% interest` : 'Interest rate not set'}${a.dueDay ? ` · due on the ${ordinal(a.dueDay)}` : ''}</span>
+            <span class="entry-sub muted">${a.apr ? `${a.apr}% interest` : Number(a.monthlyRate) ? '' : 'Interest rate not set'}${Number(a.monthlyRate) ? `${a.apr ? ' · ' : ''}${a.monthlyRate}% a month` : ''}${a.dueDay ? ` · due on the ${ordinal(a.dueDay)}` : ''}${Number(a.monthlyFee) ? ` · ${money(a.monthlyFee)} monthly fee` : ''}</span>
           </span>
           <span class="entry-nums"><span>${money(used)}</span><span class="muted small">used</span></span>
         </span>
@@ -315,7 +315,9 @@ export function accountDialog(store, a, defaults = {}) {
         <div class="form-grid tight two">
           <label class="field">Total credit line<input name="creditLimit" type="number" inputmode="decimal" min="0" step="0.01" value="${a?.creditLimit ?? ''}" placeholder="0.00"></label>
           <label class="field">Interest rate (APR %)<input name="apr" type="number" inputmode="decimal" min="0" step="0.01" value="${a?.apr ?? ''}" placeholder="e.g. 24.99"></label>
+          <label class="field">Monthly periodic rate (%)<input name="monthlyRate" type="number" inputmode="decimal" min="0" step="any" value="${a?.monthlyRate ?? ''}" placeholder="e.g. 2.08"></label>
           <label class="field">Minimum payment<input name="minPayment" type="number" inputmode="decimal" min="0" step="0.01" value="${a?.minPayment ?? ''}" placeholder="0.00"></label>
+          <label class="field">Monthly fee<input name="monthlyFee" type="number" inputmode="decimal" min="0" step="0.01" value="${a?.monthlyFee ?? ''}" placeholder="0.00"></label>
           <label class="field">Due day of month<input name="dueDay" type="number" inputmode="numeric" min="1" max="31" value="${a?.dueDay ?? ''}" placeholder="1–31"></label>
         </div>
         <p class="muted small">Amount available is worked out for you: credit line minus amount used.</p>
@@ -349,8 +351,10 @@ export function accountDialog(store, a, defaults = {}) {
         type: el.type.value,
         creditLimit: num(el.creditLimit),
         apr: num(el.apr),
+        monthlyRate: num(el.monthlyRate),
         minPayment: num(el.minPayment),
         dueDay: num(el.dueDay),
+        monthlyFee: num(el.monthlyFee),
         note: el.note.value.trim(),
       };
       if (data.dueDay != null && !(data.dueDay >= 1 && data.dueDay <= 31)) return 'Due day should be between 1 and 31.';

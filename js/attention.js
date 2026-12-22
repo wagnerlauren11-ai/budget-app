@@ -16,7 +16,7 @@ const notPositive = (v) => !(Number(v) > 0);
 const RULES = {
   account: (a) => (a.type === 'credit' ? [
     ['creditLimit', 'Total credit line', (x) => notPositive(x.creditLimit)],
-    ['apr', 'Interest rate', (x) => blankNum(x.apr)],
+    ['apr', 'Interest rate', (x) => blankNum(x.apr) && blankNum(x.monthlyRate)],
     ['minPayment', 'Minimum payment', (x) => blankNum(x.minPayment)],
     ['dueDay', 'Due day', (x) => blankNum(x.dueDay)],
   ] : []),

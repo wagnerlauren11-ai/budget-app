@@ -54,7 +54,7 @@ export function renderDebt(main, store) {
                 const limit = Number(c.creditLimit) || 0;
                 return `
                   <tr class="click-row" data-action="edit-card" data-id="${c.id}" tabindex="0">
-                    <td><strong>${escapeHtml(c.name)}</strong><span class="muted small block">${limit ? `${money(limit)} line` : 'Line not set'} · ${c.apr ? `${c.apr}%` : 'rate not set'}${c.dueDay ? ` · due ${ordinal(c.dueDay)}` : ''}</span></td>
+                    <td><strong>${escapeHtml(c.name)}</strong><span class="muted small block">${limit ? `${money(limit)} line` : 'Line not set'} · ${c.apr ? `${c.apr}%` : Number(c.monthlyRate) ? '' : 'rate not set'}${Number(c.monthlyRate) ? `${c.apr ? ' · ' : ''}${c.monthlyRate}% a month` : ''}${c.dueDay ? ` · due ${ordinal(c.dueDay)}` : ''}${Number(c.monthlyFee) ? ` · ${money(c.monthlyFee)} monthly fee` : ''}</span></td>
                     <td class="num">${money(used)}</td>
                     <td class="num">${limit ? money(Math.max(0, limit - used)) : '—'}</td>
                   </tr>`;
@@ -296,7 +296,7 @@ function payoffSection(s) {
       ${plan.stuck ? `<p class="notice-inline"><span aria-hidden="true">&#9888;</span> At this amount, some debts never get paid off because interest grows faster than the payments. Try a higher monthly amount.</p>` : `
       <div class="stat-grid three plan-stats">
         <div class="stat"><span class="stat-label">Debt-free</span><span class="stat-value">${dateIn(plan.months)}</span><span class="muted small">in ${monthsLabel(plan.months)}</span></div>
-        <div class="stat"><span class="stat-label">Total interest</span><span class="stat-value">${money(plan.totalInterest)}</span><span class="muted small">${savedVsOther > 0.5 ? `${money(savedVsOther)} less than the other strategy` : savedVsOther < -0.5 ? `${money(-savedVsOther)} more than "${strategy === 'avalanche' ? 'smallest balance' : 'highest interest'}"` : 'Same as the other strategy'}</span></div>
+        <div class="stat"><span class="stat-label">Total interest</span><span class="stat-value">${money(plan.totalInterest)}</span>${plan.totalFees ? `<span class="muted small">+ ${money(plan.totalFees)} in monthly fees</span>` : ''}<span class="muted small">${savedVsOther > 0.5 ? `${money(savedVsOther)} less than the other strategy` : savedVsOther < -0.5 ? `${money(-savedVsOther)} more than "${strategy === 'avalanche' ? 'smallest balance' : 'highest interest'}"` : 'Same as the other strategy'}</span></div>
         <div class="stat"><span class="stat-label">vs. minimums only</span><span class="stat-value">${minsOnly.stuck ? 'Never' : money(Math.max(0, savedVsMins))}</span><span class="muted small">${minsOnly.stuck ? 'Minimums alone never finish' : budget > minTotal ? `interest saved · ${Math.max(0, minsOnly.months - plan.months)} months sooner` : 'Add extra to save interest'}</span></div>
       </div>`}
 

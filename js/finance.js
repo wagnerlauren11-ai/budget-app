@@ -101,9 +101,12 @@ export function totalDebt(s) {
 }
 
 // Everything owed, in one shape, for the payoff plan.
+// A card's monthly periodic rate, when entered, is what's charged each month; otherwise the APR.
+export const cardApr = (a) => (Number(a.monthlyRate) ? Number(a.monthlyRate) * 12 : Number(a.apr) || 0);
+
 export function allDebts(s) {
   const cards = s.accounts.filter((a) => a.type === 'credit' && !a.archived).map((a) => ({
-    id: a.id, name: a.name, kind: 'card', balance: Math.max(0, balance(s, a)), apr: Number(a.apr) || 0, min: Number(a.minPayment) || 0,
+    id: a.id, name: a.name, kind: 'card', balance: Math.max(0, balance(s, a)), apr: cardApr(a), min: Number(a.minPayment) || 0, fee: Number(a.monthlyFee) || 0,
   }));
   const others = s.debts.filter((d) => !d.archived).map((d) => ({
     id: d.id, name: d.name, kind: d.kind, balance: Math.max(0, debtBalance(s, d)), apr: Number(d.apr) || 0, min: Number(d.minPayment) || 0,
@@ -429,6 +432,7 @@ export function payoffPlan(debts, monthlyBudget, strategy = 'avalanche') {
   const timeline = [list.reduce((a, d) => a + d.bal, 0)];
   let month = 0;
   let totalInterest = 0;
+  let totalFees = 0;
   while (list.some((d) => d.bal > 0.005) && month < 600) {
     month++;
     for (const d of list) {
@@ -437,6 +441,9 @@ export function payoffPlan(debts, monthlyBudget, strategy = 'avalanche') {
       d.bal += i;
       d.interest += i;
       totalInterest += i;
+      // A card's monthly fee is added for as long as it still has a balance.
+      d.bal += d.fee || 0;
+      totalFees += d.fee || 0;
     }
     let pool = monthlyBudget;
     for (const d of list) {
@@ -462,6 +469,7 @@ export function payoffPlan(debts, monthlyBudget, strategy = 'avalanche') {
     months: month,
     stuck: month >= 600,
     totalInterest: round2(totalInterest),
+    totalFees: round2(totalFees),
     minTotal: round2(minTotal),
     order: order.map((d) => list.find((x) => x.id === d.id)),
     timeline,

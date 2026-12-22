@@ -72,7 +72,7 @@ export function renderDashboard(main, store) {
   const overdue = due.filter((o) => o.status === 'overdue');
   const budgetAlerts = budgetRows(s, mKey).filter((r) => !r.cat.auto && r.budget > 0 && r.spent / r.budget >= 0.9);
   // Cards that have been set up but still have no interest rate (needed for the payoff plan).
-  const noRate = s.accounts.filter((a) => a.type === 'credit' && !a.archived && (a.apr === null || a.apr === undefined || a.apr === '')
+  const noRate = s.accounts.filter((a) => a.type === 'credit' && !a.archived && (a.apr === null || a.apr === undefined || a.apr === '') && !Number(a.monthlyRate)
     && (Number(a.creditLimit) > 0 || balance(s, a) > 0));
   const reminders = activeReminders(s);
   const remindedApr = new Set(reminders.filter((r) => r.kind === 'account' && r.fields.includes('apr')).map((r) => r.itemId));
