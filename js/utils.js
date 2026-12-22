@@ -16,6 +16,9 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+// A percentage as shown: at most 2 decimals. The math always uses the full number.
+export const pct = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
 export function money(amount, currency = store.state.settings.currency) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount || 0);
 }
