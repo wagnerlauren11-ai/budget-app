@@ -17,14 +17,42 @@ function loadTesseract() {
   return loading;
 }
 
+// Make a screenshot easier to read: bigger, dark text on white, and faint gray text darkened.
+async function sharpen(blob) {
+  const img = await createImageBitmap(blob);
+  const scale = Math.min(3, Math.max(1, 1500 / img.width));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  img.close();
+  const pic = g.getImageData(0, 0, c.width, c.height);
+  const px = pic.data;
+  const gray = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += gray(i);
+  const dark = sum / (px.length / 4) < 128; // dark mode
+  for (let i = 0; i < px.length; i += 4) {
+    const v = dark ? 255 - gray(i) : gray(i);
+    px[i] = px[i + 1] = px[i + 2] = Math.max(0, 255 - (255 - v) * 2.2);
+  }
+  g.putImageData(pic, 0, 0);
+  return { canvas: c, scale };
+}
+
 // Words of the photo grouped into lines, in the same shape the PDF reader makes.
-export async function readLines(blob) {
+export async function readLines(blob, { enhance = false } = {}) {
+  const { canvas, scale } = enhance ? await sharpen(blob) : { canvas: blob, scale: 1 };
   const T = await loadTesseract();
   const worker = await T.createWorker('eng', 1, {
     workerPath: `${DIR}worker.min.js`, corePath: DIR, langPath: DIR, gzip: true, cacheMethod: 'none',
   });
   try {
-    const { data } = await worker.recognize(blob, {}, { blocks: true });
+    // Pay pages are one column; reading them as one block keeps small lines from being skipped.
+    if (enhance) await worker.setParameters({ tessedit_pageseg_mode: '6' });
+    const { data } = await worker.recognize(canvas, {}, { blocks: true });
     const lines = [];
     for (const b of data.blocks || []) {
       for (const p of b.paragraphs || []) {
@@ -40,7 +68,7 @@ export async function readLines(blob) {
     const rows = [];
     for (const l of lines) {
       const last = rows[rows.length - 1];
-      if (last && Math.abs(last.y - l.y) < 12) last.tokens.push(...l.tokens);
+      if (last && Math.abs(last.y - l.y) < 12 * scale) last.tokens.push(...l.tokens);
       else rows.push({ ...l, tokens: [...l.tokens] });
     }
     return rows.map((r) => {
