@@ -325,6 +325,10 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .nav-link:focus-v
 .page-header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .card-head h2 { margin-bottom: 2px; }
+.tx-drop summary { cursor: pointer; padding: 4px 0; }
+.tx-drop summary h2 { display: inline; }
+.tx-drop[open] summary { margin-bottom: 8px; }
+.tx-drop + .btn-row { margin-top: 12px; }
 .btn-lg { min-height: 52px; padding: 12px 28px; font-size: 1.0625rem; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .icon-btn {
@@ -568,6 +572,7 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .nav-link:focus-v
 /* Horizontal bars */
 .hbar-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .hbar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9375rem; }
+.hbar-total { margin-top: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-weight: 600; }
 .hbar-track { display: block; height: 8px; background: var(--surface-2); border-radius: 4px; margin-top: 4px; overflow: hidden; }
 .hbar-track span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 
