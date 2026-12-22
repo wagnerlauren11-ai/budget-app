@@ -20,7 +20,7 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 > Decisions from the spreadsheet review are saved in `REVIEW.md` (private, never uploaded). No dollar amounts are preloaded; you enter them in the app.
 
 ### Your setup (on your phone)
-- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.40
+- [ ] Close and reopen the app on your phone and check the bottom of Home says version 3.41
 - [ ] Bank files: tap **Attach file** on "Earlier import" (Money › Activity › Bank files) and choose the statement PDF, so it can be rescanned
 - [ ] Send `my-data-setup.json` to your phone (AirDrop → Save to Files) and load it: Settings → Import setup file
 - [ ] Enter your real amounts: account balances, credit lines, interest rates, bills, debts, pay rates, monthly goal, budgets
@@ -32,6 +32,14 @@ Numbered in the order we discussed them. ✅ = built and waiting to be sent.
 ## Completed
 
 ### Updates
+- [x] Publish version 3.41 (pull request merged)
+- [x] Money › Activity: the account filter and search bar are inside the **Transactions** drop-down
+- [x] Money is one page: the tabs across the top are gone (Review opens from its banner), and everything on the Budget and Savings tabs is removed
+- [x] Money: tap a category in Spending by category to set its budget, rename it, or add one
+- [x] Money: one **Accounts** box, and a **Credit cards** box with total used / credit line at the top right
+- [x] The work account is deleted
+- [x] Time becomes **Earnings**: stopwatch removed, upload a picture of your pay (read on your device, you check it), average hourly pay and weekly hours, high score with Weekly / Monthly buttons, monthly and Weekly Goal kept
+- [x] Version 3.41
 - [x] Publish version 3.40 (pull request merged)
 - [x] Money › Activity: **Spending by category** now comes before **Transactions**, and Transactions is a drop-down that stays closed until you open it
 - [x] Spending by category shows **spent / budget** as a total and on each category

@@ -2,7 +2,7 @@
 import { inRange, dayKey, addDays, startOfDay, startOfWeek } from './dates.js';
 import { expenseParts } from './categorize.js';
 import { countsAsIncome, isGroceryMoneySource, keptShare, incomeParts } from './refunds.js';
-import { entryEarnings } from './timecalc.js';
+import { totals } from './earnings.js';
 
 export const round2 = (n) => Math.round((n || 0) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -29,7 +29,6 @@ export const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) 
 export const ACCOUNT_TYPES = {
   checking: 'Checking / debit',
   savings: 'Savings',
-  work: 'Work account',
   credit: 'Credit card',
 };
 
@@ -44,15 +43,10 @@ export function accountFlow(s, accountId) {
       if (t.toAccountId === accountId) v += t.amount;
     }
   }
-  for (const p of s.projects) {
-    if (p.payAccountId !== accountId) continue;
-    const from = p.payFrom ? Date.parse(p.payFrom) : 0;
-    for (const e of s.timeEntries) if (e.projectId === p.id && Date.parse(e.end) >= from) v += entryEarnings(e);
-  }
   return v;
 }
 
-// Checking/savings/work: money in the account. Credit card: amount used (owed).
+// Checking/savings: money in the account. Credit card: amount used (owed).
 export function balance(s, a) {
   const f = accountFlow(s, a.id);
   return round2(a.type === 'credit' ? (a.startingBalance || 0) - f : (a.startingBalance || 0) + f);
@@ -311,18 +305,6 @@ export function budgetRows(s, mKey) {
 }
 
 // ---------- Income ----------
-export function timeIncome(s, range) {
-  const byId = Object.fromEntries(s.projects.map((p) => [p.id, p]));
-  let goal = 0;
-  let extra = 0;
-  for (const e of s.timeEntries) {
-    if (!inRange(new Date(e.start), range)) continue;
-    if (byId[e.projectId]?.countsTowardGoal === false) extra += entryEarnings(e);
-    else goal += entryEarnings(e);
-  }
-  return { goal: round2(goal), extra: round2(extra), total: round2(goal + extra) };
-}
-
 export function manualIncome(s, range) {
   return round2(s.transactions.reduce((a, t) => a + (inRange(parseDate(t.date), range) ? incomeParts(t).reduce((b, p) => b + (countsAsIncome(s, p.source) ? p.amount : 0), 0) : 0), 0));
 }
@@ -341,7 +323,7 @@ export function goalPlan(s, mKey, now = new Date()) {
   const goal = goalFor(s, mKey);
   const mr = monthRange(mKey);
   const ws = s.settings.weekStart;
-  const goalEarned = (r) => timeIncome(s, r).goal;
+  const goalEarned = (r) => totals(s.earnings, r).earned; // uploaded earnings, not accounts
   const weeks = [];
   for (let d = mr.start; d < mr.end;) {
     let end = addDays(startOfWeek(d, ws), 7);
@@ -372,7 +354,6 @@ export function goalPlan(s, mKey, now = new Date()) {
     weeks,
     earned,
     remaining: round2(Math.max(0, goal - earned)),
-    extra: timeIncome(s, mr).extra,
     current: weeks.find((w) => w.status === 'current') || null,
   };
 }
@@ -459,26 +440,18 @@ export function payoffPlan(debts, monthlyBudget, strategy = 'avalanche') {
 // ---------- Money left this month ----------
 export function moneyLeft(s, mKey) {
   const range = monthRange(mKey);
-  const time = timeIncome(s, range);
   const manual = manualIncome(s, range);
   const expected = schedule(s, range, ['income']).filter((o) => !o.paid).reduce((a, o) => a + (Number(o.item.amount) || 0), 0);
-  const income = time.total + manual + expected;
+  const income = manual + expected;
   const rows = budgetRows(s, mKey);
   let planned = 0;
   for (const r of rows) planned += Math.max(r.budget, r.spent);
-  const plan = goalPlan(s, mKey);
   return {
     income: round2(income),
-    earned: round2(time.total + manual),
+    earned: manual,
     expected: round2(expected),
     planned: round2(planned),
     left: round2(income - planned),
-    ifGoalMet: round2(income - planned + plan.remaining),
-    goalRemaining: plan.remaining,
   };
 }
 
-// Money earned into work accounts but not yet moved out.
-export function workAccounts(s) {
-  return s.accounts.filter((a) => a.type === 'work' && !a.archived).map((a) => ({ account: a, balance: balance(s, a) }));
-}

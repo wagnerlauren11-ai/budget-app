@@ -46,12 +46,6 @@ export function renderSettings(main, store) {
             ${[6, 0, 1].map((d) => `<option value="${d}" ${s.weekStart === d ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}
           </select>
         </label>
-        <label class="field">Transfer reminder day
-          <select id="set-transfer">
-            <option value="" ${s.transferDay == null ? 'selected' : ''}>No reminder</option>
-            ${DAYS.map((d, i) => `<option value="${i}" ${s.transferDay === i ? 'selected' : ''}>${d}</option>`).join('')}
-          </select>
-        </label>
         <label class="field">Appearance
           <select id="set-theme">
             <option value="system" ${s.theme === 'system' ? 'selected' : ''}>Match device</option>
@@ -60,7 +54,7 @@ export function renderSettings(main, store) {
           </select>
         </label>
       </div>
-      <p class="muted small">The week start is used for weekly goals and reports. On the reminder day, Home reminds you to move money out of your work account.</p>
+      <p class="muted small">The week start is used for weekly goals and reports.</p>
     </section>
 
 
@@ -140,7 +134,7 @@ export function renderSettings(main, store) {
 
     <section class="card">
       <h2>Import setup file</h2>
-      <p class="muted">Adds accounts, cards, projects, bills, subscriptions, debts and goals from a setup file. Nothing you already have is changed or removed, and items with the same name are skipped.</p>
+      <p class="muted">Adds accounts, cards, bills, subscriptions, debts and goals from a setup file. Nothing you already have is changed or removed, and items with the same name are skipped.</p>
       <div class="btn-row">
         <label class="btn secondary" for="file-setup">Import setup file</label>
         <input class="visually-hidden" type="file" id="file-setup" accept="application/json,.json">
@@ -161,7 +155,6 @@ export function renderSettings(main, store) {
 
   main.querySelector('#set-currency').addEventListener('change', (e) => setSetting('currency', e.target.value));
   main.querySelector('#set-week').addEventListener('change', (e) => setSetting('weekStart', Number(e.target.value)));
-  main.querySelector('#set-transfer').addEventListener('change', (e) => setSetting('transferDay', e.target.value === '' ? null : Number(e.target.value)));
   main.querySelector('#set-theme').addEventListener('change', (e) => setSetting('theme', e.target.value));
   main.querySelector('#set-remind').addEventListener('change', async (e) => {
     const v = e.target.value === '' ? null : Number(e.target.value);

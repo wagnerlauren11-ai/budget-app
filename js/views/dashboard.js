@@ -1,21 +1,19 @@
 import { formatDate, daysSince, money, escapeHtml } from '../utils.js';
-import { periodRange, clockTime, addDays, startOfDay, dayKey, shortDate } from '../dates.js';
-import { totals, fmtHours } from '../timecalc.js';
+import { periodRange, addDays, startOfDay, dayKey, shortDate } from '../dates.js';
+import { totals, fmtHours } from '../earnings.js';
 import { progress, statusChip } from '../ui.js';
 import { openTransactionDialog } from '../txdialog.js';
 import { netAmount } from '../refunds.js';
 import { groceryFigures } from '../finance.js';
 import { openDialog } from '../dialog.js';
 import {
-  monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows, workAccounts,
-  goalStatus, parseDate, balance, occurrences,
+  monthKey, monthRange, monthLabel, moneyLeft, goalPlan, totalDebt, schedule, budgetRows,
+  parseDate, balance, occurrences,
 } from '../finance.js';
 import { inRange } from '../dates.js';
 import { payOccurrence, recurringDialog } from './bills.js';
 import { repeatingSuggestions } from '../repeating.js';
 import { activeReminders, duePayments, markedNotPaid, answerPaid, openPayForm, openFix, duplicateGroups, reviewDuplicates } from '../attention.js';
-
-const WEEKDAY = (n) => new Date(2026, 0, 4 + n).toLocaleDateString(undefined, { weekday: 'long' });
 
 const listJoin = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
@@ -58,14 +56,12 @@ export function renderDashboard(main, store) {
   const now = new Date();
   const mKey = monthKey(now);
   const lastBackup = s.settings.lastBackupAt;
-  const hasData = s.projects.length || s.timeEntries.length || s.accounts.length || s.transactions.length || s.recurring.length || s.debts.length;
+  const hasData = s.earnings.length || s.accounts.length || s.transactions.length || s.recurring.length || s.debts.length;
   const needsBackup = hasData && daysSince(lastBackup) > 7;
-  const timer = s.activeTimer;
-  const timerProject = timer && s.projects.find((p) => p.id === timer.projectId);
 
   const ml = moneyLeft(s, mKey);
   const plan = goalPlan(s, mKey);
-  const week = totals(s.timeEntries, periodRange('week', now, s.settings.weekStart));
+  const week = totals(s.earnings, periodRange('week', now, s.settings.weekStart));
   const range = monthRange(mKey);
   const spent = s.transactions.reduce((a, t) => a + (t.type === 'expense' && inRange(parseDate(t.date), range) ? netAmount(s, t) : 0), 0) - groceryFigures(s, range).credit;
   const grocery = groceryFigures(s, range);
@@ -89,12 +85,6 @@ export function renderDashboard(main, store) {
   const unpaid = dueNow.filter((o) => markedNotPaid(o));
   const dupes = duplicateGroups(s);
   const rep = repeatingSuggestions(s);
-  const work = workAccounts(s).filter((w) => w.balance > 0.005);
-  const transferDay = s.settings.transferDay;
-  const isTransferDay = transferDay != null && now.getDay() === Number(transferDay);
-  const goals = s.savingsGoals.map((g) => goalStatus(s, g));
-  const saved = goals.reduce((a, g) => a + g.saved, 0);
-  const target = goals.reduce((a, g) => a + g.target, 0);
   const w = plan.current;
 
   const today = shortDate(now);
@@ -114,36 +104,17 @@ export function renderDashboard(main, store) {
         <a class="btn" href="#/settings">Back up</a>
       </section>` : ''}
 
-    ${timer ? `
-      <a class="card notice running-notice" href="#/time">
-        <div>
-          <strong>Stopwatch ${timer.pausedAt ? 'paused' : 'running'}</strong>
-          <p class="muted">${escapeHtml(timerProject?.name || 'Project')} · started ${clockTime(timer.start)}</p>
-        </div>
-        <span class="btn secondary">Open</span>
-      </a>` : ''}
-
-    ${work.map((x) => `
-      <section class="card notice ${isTransferDay ? 'transfer-day' : 'quiet'}">
-        <div>
-          <strong>${isTransferDay ? 'Transfer day: move your earnings' : `Waiting in ${escapeHtml(x.account.name)}`}</strong>
-          <p class="muted">${money(x.balance)} in ${escapeHtml(x.account.name)}${transferDay != null && !isTransferDay ? ` · transfer on ${WEEKDAY(Number(transferDay))}` : ''}</p>
-        </div>
-        <button class="btn${isTransferDay ? '' : ' secondary'}" type="button" data-action="transfer-work" data-id="${x.account.id}">Transfer</button>
-      </section>`).join('')}
-
-    <a class="card hero link-card" href="#/money/budget">
+    <a class="card hero link-card" href="#/money">
       <span class="stat-label">Money left this month</span>
       <span class="hero-value${ml.left < 0 ? ' negative' : ''}">${ml.left < 0 ? '&minus;' : ''}${money(Math.abs(ml.left))}</span>
       <span class="muted small">${money(ml.income)} income${ml.expected ? ` (incl. ${money(ml.expected)} still expected)` : ''} &minus; ${money(ml.planned)} planned for bills, budgets, debt &amp; savings</span>
-      ${ml.goalRemaining > 0 ? `<span class="small hero-goal">${ml.ifGoalMet < 0 ? '&minus;' : ''}${money(Math.abs(ml.ifGoalMet))} if you reach your monthly goal</span>` : ''}
     </a>
 
     ${plan.goal ? `
-      <a class="card link-card" href="#/time">
+      <a class="card link-card" href="#/earnings">
         <div class="goal-month-row"><strong>Weekly goal</strong><span>${w ? `${money(w.earned)} / ${money(w.goal)}` : ''}</span></div>
         ${w ? progress(w.goal ? w.earned / w.goal : 1, w.earned >= w.goal ? 'ok' : 'neutral', 'Weekly goal progress') : ''}
-        <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span>${plan.extra ? `<span>+ ${money(plan.extra)} extra</span>` : ''}</div>
+        <div class="goal-month-row small muted"><span>${monthLabel(mKey, { month: 'long' })}: ${money(plan.earned)} of ${money(plan.goal)}</span></div>
       </a>` : ''}
 
     ${unpaid.length || budgetAlerts.length || rateAlerts.length || reminders.length || toCheck || dupes.length ? `
@@ -215,7 +186,7 @@ export function renderDashboard(main, store) {
       </section>` : ''}
 
     <div class="stat-grid">
-      <a class="card stat" href="#/time">
+      <a class="card stat" href="#/earnings">
         <span class="stat-label">Hours this week</span>
         <span class="stat-value">${fmtHours(week.hours)}</span>
         <span class="muted small">${money(week.earned)} earned</span>
@@ -240,11 +211,6 @@ export function renderDashboard(main, store) {
         <span class="stat-value">${money(debt.total)}</span>
         <span class="muted small">${money(debt.cards)} on cards</span>
       </a>
-      <a class="card stat" href="#/money/savings">
-        <span class="stat-label">Savings goals</span>
-        <span class="stat-value">${money(saved)}</span>
-        <span class="muted small">${target ? `of ${money(target)}` : 'No goals yet'}</span>
-      </a>
     </div>
 
     ${due.length ? `
@@ -262,11 +228,11 @@ export function renderDashboard(main, store) {
       <section class="card empty">
         <p class="eyebrow">Getting started</p>
         <ol class="steps">
-          <li>Add your accounts and credit cards under <a href="#/money/accounts">Money › Accounts</a>.</li>
-          <li>Add your projects and pay rates under <a href="#/time">Time</a>, and set a monthly goal.</li>
+          <li>Add your accounts and credit cards under <a href="#/money">Money</a>.</li>
+          <li>Upload your pay under <a href="#/earnings">Earnings</a> and set a monthly goal.</li>
           <li>Add bills, subscriptions and scheduled income under <a href="#/bills">Bills</a>.</li>
           <li>Add loans, medical bills and other debts under <a href="#/debt">Debt</a>.</li>
-          <li>Set spending budgets under <a href="#/money/budget">Money › Budget</a>.</li>
+          <li>Set spending budgets by tapping a category under <a href="#/money">Money</a>.</li>
         </ol>
         <p class="muted small">Have a setup file? Go to <a href="#/settings">Settings</a> › Import setup file.</p>
       </section>`}
@@ -278,12 +244,6 @@ export function renderDashboard(main, store) {
     if (!btn || !main.contains(btn)) return;
     const st = store.state;
     if (btn.dataset.action === 'groceries') { openGroceries(store, now); return; }
-    if (btn.dataset.action === 'transfer-work') {
-      const from = st.accounts.find((a) => a.id === btn.dataset.id);
-      const to = st.accounts.find((a) => a.type === 'checking' && !a.archived);
-      const amount = work.find((x) => x.account.id === from.id)?.balance;
-      openTransactionDialog(store, { title: `Transfer from ${from.name}`, preset: { type: 'transfer', accountId: from.id, toAccountId: to?.id, amount } });
-    }
     if (btn.dataset.action === 'fix') openFix(store, btn.dataset.kind, btn.dataset.id, btn.dataset.fields.split(',').filter(Boolean));
     const item = btn.dataset.id && st.recurring.find((r) => r.id === btn.dataset.id);
     if (btn.dataset.action === 'paid-yes') answerPaid(store, item, btn.dataset.date, 'yes');

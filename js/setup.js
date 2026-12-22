@@ -1,6 +1,5 @@
 // Merges a setup file (names only) into the app without touching anything already there.
 import { uid } from './utils.js';
-import { nextColorSlot } from './timecalc.js';
 
 export function mergeSetup(store, data) {
   if (!data || data.app !== 'budget-app-setup') throw new Error('This is not a Budget setup file.');
@@ -21,22 +20,6 @@ export function mergeSetup(store, data) {
     for (const name of data.incomeSources || []) {
       if (find(st.incomeSources, name)) continue;
       st.incomeSources.push({ id: uid(), name });
-      added++;
-    }
-    for (const p of data.projects || []) {
-      const existing = find(st.projects, p.name);
-      if (existing) {
-        if (p.countsTowardGoal === false) existing.countsTowardGoal = false;
-        if (p.payAccount && !existing.payAccountId) {
-          existing.payAccountId = acctId(p.payAccount);
-          existing.payFrom = now;
-        }
-        continue;
-      }
-      st.projects.push({
-        id: uid(), name: p.name, rate: 0, colorSlot: nextColorSlot(st.projects), countsTowardGoal: p.countsTowardGoal !== false,
-        payAccountId: acctId(p.payAccount), payFrom: p.payAccount ? now : null, archived: false, createdAt: now,
-      });
       added++;
     }
     for (const name of data.categories || []) {

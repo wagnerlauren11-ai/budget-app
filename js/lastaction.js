@@ -16,9 +16,7 @@ const KINDS = [
   ['accounts', 'Account', 'account'],
   ['categories', 'Category', 'category'],
   ['incomeSources', 'Income source', 'source'],
-  ['savingsGoals', 'Savings goal', 'goal'],
-  ['projects', 'Job', 'project'],
-  ['timeEntries', 'Time entry', 'entry'],
+  ['earnings', 'Earnings entry', 'earning'],
   ['notes', 'Note', 'note'],
   ['categoryRules', 'Category rule', 'rule'],
   ['payeeNames', 'Store name', null],
@@ -26,8 +24,8 @@ const KINDS = [
   ['reminders', 'Reminder', null],
   ['bankFiles', 'Bank file', null],
 ];
-const OTHER = { settings: 'Settings changed', monthlyGoals: 'Monthly goal changed', budgetHistory: 'Budget amounts changed', activeTimer: 'Stopwatch changed', noGroup: 'Review grouping changed' };
-const SCREENS = { dashboard: 'Home', time: 'Time', money: 'Money', 'money/activity': 'Money › Activity', 'money/accounts': 'Money › Accounts', 'money/budget': 'Money › Budget', 'money/savings': 'Money › Savings', 'money/review': 'Review', bills: 'Bills', debt: 'Debt', more: 'More', settings: 'Settings' };
+const OTHER = { settings: 'Settings changed', monthlyGoals: 'Monthly goal changed', budgetHistory: 'Budget amounts changed', noGroup: 'Review grouping changed' };
+const SCREENS = { dashboard: 'Home', earnings: 'Earnings', money: 'Money', 'money/activity': 'Money › Activity', 'money/accounts': 'Money › Accounts', 'money/budget': 'Money › Budget', 'money/savings': 'Money › Savings', 'money/review': 'Review', bills: 'Bills', debt: 'Debt', more: 'More', settings: 'Settings' };
 const MAX_ROWS = 50;
 
 function nameOf(s, key, x) {
@@ -36,7 +34,7 @@ function nameOf(s, key, x) {
     return `${what} · ${x.type === 'income' ? '+' : x.type === 'expense' ? '−' : ''}${money(x.amount)} · ${shortDate(x.date)}`;
   }
   if (key === 'categoryRules') return x.match;
-  if (key === 'timeEntries') return `${s.projects.find((p) => p.id === x.projectId)?.name || 'Time'} · ${shortDate(x.start)}`;
+  if (key === 'earnings') return `${money(x.amount)} · ${shortDate(x.date)}`;
   return x.name || x.title || x.from || x.text?.slice(0, 40) || '';
 }
 

@@ -25,7 +25,7 @@ export const DEFAULT_CATEGORIES = [
 
   projects:      { id, name, rate, colorSlot, countsTowardGoal, payAccountId, payFrom, archived, createdAt }
   timeEntries:   { id, projectId, start, end, breakMs, rate, hoursOnly, note }   // ISO timestamps
-  activeTimer:   { projectId, start, pausedMs, pausedAt } | null
+  earnings:      { id, date, hours, rate, amount, createdAt }   // read from pictures; never counts in accounts
   monthlyGoals:  { 'YYYY-MM': amount }   // carries forward to later months until changed
   accounts:      { id, name, type: 'checking'|'savings'|'work'|'credit', startingBalance,
                    creditLimit, apr, minPayment, dueDay, note, archived, createdAt }
@@ -74,6 +74,7 @@ function defaultState() {
     },
     projects: [],
     timeEntries: [],
+    earnings: [],
     activeTimer: null,
     monthlyGoals: {},
     accounts: [],
@@ -95,7 +96,7 @@ function defaultState() {
   };
 }
 
-const ARRAYS = ['projects', 'timeEntries', 'accounts', 'transactions', 'categories', 'incomeSources',
+const ARRAYS = ['projects', 'timeEntries', 'earnings', 'accounts', 'transactions', 'categories', 'incomeSources',
   'recurring', 'debts', 'savingsGoals', 'notes', 'debtPlans', 'reminders', 'categoryRules', 'payeeNames',
   'imports', 'bankFiles', 'noGroup'];
 const OBJECTS = ['monthlyGoals', 'budgetHistory'];
