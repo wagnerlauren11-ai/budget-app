@@ -4,7 +4,7 @@ import { uid, escapeHtml, money, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { registerFixer } from '../attention.js';
 import * as D from '../dates.js';
-import { goalPlan, monthKey, monthLabel } from '../finance.js';
+import { goalPlan, tierLeft, monthKey, monthLabel } from '../finance.js';
 import { progress } from '../ui.js';
 import { fmtHours, entryKey, parseEarnings } from '../earnings.js';
 import { readLines } from '../ocrimport.js';
@@ -22,17 +22,19 @@ const fmtRange = (w) => {
 const TIER_NAMES = ['My budget', 'Budget + debt pay-down', 'Tier 2 + $1,000'];
 
 function tiersCard(plan, mKey) {
+  const left = tierLeft(plan.tiers, plan.earned);
+  const unpaid = Math.max(0, plan.tiers.payDown - plan.tiers.paid);
   return `
     <section class="card">
       <h2>${monthLabel(mKey, { month: 'long' })} goals</h2>
       <p class="muted small">Earned so far: <strong>${money(plan.earned)}</strong></p>
       ${plan.tiers.amounts.map((amount, i) => {
-        const done = amount > 0 && plan.earned >= amount - 0.005;
+        const done = amount > 0 && left[i] <= 0.005;
         return `
         <div class="tier">
-          <div class="goal-month-row"><span>Tier ${i + 1} · ${TIER_NAMES[i]}${done ? ' &#10003;' : ''}</span><strong>${done ? 'Reached' : amount ? `${money(amount - plan.earned)} to go` : '—'}</strong></div>
-          ${progress(amount ? plan.earned / amount : 0, done ? 'ok' : 'neutral', `Tier ${i + 1} progress`)}
-          <div class="muted small">${amount ? `${money(amount)} needed` : 'No budget set yet'}</div>
+          <div class="goal-month-row"><span>Tier ${i + 1} · ${TIER_NAMES[i]}${done ? ' &#10003;' : ''}${i && unpaid > 0.005 ? `<span class="muted small block">Pay ${money(unpaid)} of debt to reach goal</span>` : ''}</span><strong>${done ? 'Reached' : amount ? `${money(left[i])} to go` : '—'}</strong></div>
+          ${progress(amount ? Math.max(0, 1 - left[i] / amount) : 0, done ? 'ok' : 'neutral', `Tier ${i + 1} progress`)}
+          <div class="muted small">${amount ? `${money(amount)} needed` : 'No budget set yet'}${i && plan.tiers.payDown ? ` · ${money(plan.tiers.paid)} of ${money(plan.tiers.payDown)} paid to debt` : ''}</div>
         </div>`;
       }).join('')}
       ${plan.tiers.budget ? '' : '<p class="muted small">Set category budgets on <a href="#/money">Money</a> to fill in the tiers.</p>'}
