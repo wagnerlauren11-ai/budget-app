@@ -1,4 +1,4 @@
-import { uid, escapeHtml, money, toast } from '../utils.js';
+import { uid, escapeHtml, money, pct, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
 import { progress, ring } from '../ui.js';
@@ -54,7 +54,7 @@ export function renderDebt(main, store) {
                 const limit = Number(c.creditLimit) || 0;
                 return `
                   <tr class="click-row" data-action="edit-card" data-id="${c.id}" tabindex="0">
-                    <td><strong>${escapeHtml(c.name)}</strong><span class="muted small block">${limit ? `${money(limit)} line` : 'Line not set'} · ${c.apr ? `${c.apr}%` : Number(c.monthlyRate) ? '' : 'rate not set'}${Number(c.monthlyRate) ? `${c.apr ? ' · ' : ''}${c.monthlyRate}% a month` : ''}${c.dueDay ? ` · due ${ordinal(c.dueDay)}` : ''}${Number(c.monthlyFee) ? ` · ${money(c.monthlyFee)} monthly fee` : ''}</span></td>
+                    <td><strong>${escapeHtml(c.name)}</strong><span class="muted small block">${limit ? `${money(limit)} line` : 'Line not set'} · ${c.apr ? `${pct(c.apr)}%` : Number(c.monthlyRate) ? '' : 'rate not set'}${Number(c.monthlyRate) ? `${c.apr ? ' · ' : ''}${pct(c.monthlyRate)}% a month` : ''}${c.dueDay ? ` · due ${ordinal(c.dueDay)}` : ''}${Number(c.monthlyFee) ? ` · ${money(c.monthlyFee)} monthly fee` : ''}</span></td>
                     <td class="num">${money(used)}</td>
                     <td class="num">${limit ? money(Math.max(0, limit - used)) : '—'}</td>
                   </tr>`;
@@ -91,7 +91,7 @@ function debtRow(s, d) {
     d.kind === 'collection' && d.agency ? `Agency: ${d.agency}` : '',
     d.kind === 'medical' && d.agency ? `In collections: ${d.agency}` : '',
     (d.kind === 'tax' || d.kind === 'medical' || d.kind === 'collection') ? (d.paymentPlan ? 'Payment plan' : 'No payment plan') : '',
-    d.apr ? `${d.apr}%` : '',
+    d.apr ? `${pct(d.apr)}%` : '',
     d.minPayment ? `${money(d.minPayment)}/mo` : '',
     d.dueDay ? `due ${ordinal(d.dueDay)}` : '',
   ].filter(Boolean);
@@ -212,7 +212,7 @@ function payoffSection(s) {
         ${c.candidates.map((d) => `
           <label class="debt-pick">
             <input type="checkbox" data-pick="${d.id}" ${c.debtIds.includes(d.id) ? 'checked' : ''}>
-            <span class="grow">${escapeHtml(d.name)}<span class="muted small block">${d.kind === 'card' ? 'Credit card' : DEBT_KINDS[d.kind] || 'Debt'} · ${d.apr ? `${d.apr}%` : 'rate not set'}</span></span>
+            <span class="grow">${escapeHtml(d.name)}<span class="muted small block">${d.kind === 'card' ? 'Credit card' : DEBT_KINDS[d.kind] || 'Debt'} · ${d.apr ? `${pct(d.apr)}%` : 'rate not set'}</span></span>
             <strong>${money(d.balance)}</strong>
           </label>`).join('')}
       </div>
@@ -309,7 +309,7 @@ function payoffSection(s) {
           <tbody>
             ${plan.order.map((d, i) => `
               <tr>
-                <td>${escapeHtml(d.name)}${i === plan.order.findIndex((x) => x.firstPayment > x.min + 0.005) ? ' <span class="chip ok">Focus</span>' : ''}<span class="muted small block">${d.apr ? `${d.apr}% interest` : 'rate not set'} · ${money(d.balance)}</span></td>
+                <td>${escapeHtml(d.name)}${i === plan.order.findIndex((x) => x.firstPayment > x.min + 0.005) ? ' <span class="chip ok">Focus</span>' : ''}<span class="muted small block">${d.apr ? `${pct(d.apr)}% interest` : 'rate not set'} · ${money(d.balance)}</span></td>
                 <td class="num">${money(d.firstPayment)}</td>
                 <td class="num">${d.paidOffMonth ? dateShort(d.paidOffMonth) : '—'}</td>
               </tr>`).join('')}

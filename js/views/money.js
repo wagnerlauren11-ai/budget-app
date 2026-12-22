@@ -1,4 +1,4 @@
-import { uid, escapeHtml, money, toast } from '../utils.js';
+import { uid, escapeHtml, money, pct, toast } from '../utils.js';
 import { openDialog } from '../dialog.js';
 import { barChart } from '../charts.js';
 import { monthNav, progress, options } from '../ui.js';
@@ -264,7 +264,7 @@ function accountRow(s, a) {
         <span class="row-line">
           <span class="entry-main">
             <span class="entry-title">${escapeHtml(a.name)}</span>
-            <span class="entry-sub muted">${a.apr ? `${a.apr}% interest` : Number(a.monthlyRate) ? '' : 'Interest rate not set'}${Number(a.monthlyRate) ? `${a.apr ? ' · ' : ''}${a.monthlyRate}% a month` : ''}${a.dueDay ? ` · due on the ${ordinal(a.dueDay)}` : ''}${Number(a.monthlyFee) ? ` · ${money(a.monthlyFee)} monthly fee` : ''}</span>
+            <span class="entry-sub muted">${a.apr ? `${pct(a.apr)}% interest` : Number(a.monthlyRate) ? '' : 'Interest rate not set'}${Number(a.monthlyRate) ? `${a.apr ? ' · ' : ''}${pct(a.monthlyRate)}% a month` : ''}${a.dueDay ? ` · due on the ${ordinal(a.dueDay)}` : ''}${Number(a.monthlyFee) ? ` · ${money(a.monthlyFee)} monthly fee` : ''}</span>
           </span>
           <span class="entry-nums"><span>${money(used)}</span><span class="muted small">used</span></span>
         </span>
